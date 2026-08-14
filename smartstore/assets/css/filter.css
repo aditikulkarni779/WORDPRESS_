@@ -1,0 +1,129 @@
+.smartstore-filters {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 1rem;
+	margin-bottom: 1.5rem;
+	align-items: flex-end;
+}
+
+.smartstore-filters__field {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	min-width: 160px;
+}
+
+.smartstore-filters__field label {
+	font-weight: 600;
+	font-size: 0.875rem;
+}
+
+.smartstore-filters__actions {
+	display: flex;
+	gap: 0.5rem;
+}
+
+.smartstore-product-status {
+	min-height: 1.5rem;
+	margin: 0 0 1rem;
+}
+
+.smartstore-product-status--error {
+	color: #b32d2e;
+	font-weight: 600;
+}
+
+.smartstore-product-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+	gap: 1.5rem;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.smartstore-product-card {
+	border: 1px solid #e0e0e0;
+	border-radius: 4px;
+	padding: 1rem;
+}
+
+.smartstore-product-card__link {
+	text-decoration: none;
+	color: inherit;
+	display: block;
+}
+
+.smartstore-product-card__image {
+	width: 100%;
+	height: auto;
+	aspect-ratio: 1 / 1;
+	object-fit: cover;
+	border-radius: 2px;
+}
+
+.smartstore-product-card__name {
+	font-size: 1rem;
+	margin: 0.5rem 0;
+}
+
+.smartstore-product-card__brand {
+	font-size: 0.8rem;
+	color: #666;
+	margin-bottom: 0.25rem;
+}
+
+.smartstore-product-card__stock {
+	font-size: 0.8rem;
+	font-weight: 600;
+}
+
+.smartstore-product-card__stock--instock {
+	color: #1a7f37;
+}
+
+.smartstore-product-card__stock--outofstock {
+	color: #b32d2e;
+}
+
+.smartstore-product-card__stock--onbackorder {
+	color: #9a6700;
+}
+
+.smartstore-product-pagination {
+	display: flex;
+	gap: 0.5rem;
+	margin-top: 1.5rem;
+	flex-wrap: wrap;
+}
+
+.smartstore-product-pagination__page {
+	border: 1px solid #ccc;
+	background: #fff;
+	padding: 0.25rem 0.6rem;
+	border-radius: 3px;
+	cursor: pointer;
+}
+
+.smartstore-product-pagination__page.is-active {
+	font-weight: 700;
+	border-color: #333;
+}
+
+.smartstore-product-pagination__page:focus-visible,
+.smartstore-filters__submit:focus-visible,
+.smartstore-filters__reset:focus-visible {
+	outline: 2px solid #2271b1;
+	outline-offset: 2px;
+}
+
+@media (max-width: 600px) {
+	.smartstore-filters {
+		flex-direction: column;
+		align-items: stretch;
+	}
+
+	.smartstore-filters__field {
+		min-width: 0;
+	}
+}

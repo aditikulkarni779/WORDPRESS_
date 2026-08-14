@@ -95,6 +95,10 @@ class Plugin {
 		$this->modules['product_meta_admin']   = new \SmartStore\ProductMeta\AdminUI();
 		$this->modules['product_meta_save']    = new \SmartStore\ProductMeta\SaveHandler();
 		$this->modules['product_meta_display'] = new \SmartStore\ProductMeta\DisplayHandler();
+
+		$this->modules['rest_api']                 = new \SmartStore\RestApi\RestApiBootstrap();
+		$this->modules['filter_options']           = new \SmartStore\Filtering\FilterOptions();
+		$this->modules['product_filter_shortcode'] = new \SmartStore\Frontend\ProductFilterShortcode();
 	}
 
 	/**
