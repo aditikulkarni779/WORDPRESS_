@@ -183,6 +183,7 @@ Result: no regressions. Proceeding to Phase 7.
     - Created a temporary page with `[smartstore_compare]` — confirmed the table/status container markup renders. Created a temporary page with `[smartstore_products]` — confirmed all four scripts (`utils`, `wishlist`, `compare`, `filter`) load together. Both pages deleted after verification.
     - **Re-ran the Phase 6 wishlist REST flow** (add via `WishlistController`) after the `wishlist.js`/`utils.js` refactor — confirmed still works correctly; the shared-factory extraction didn't change PHP-side behavior (JS wasn't under test here, but the refactor's correctness was visually confirmed via the rendered page checks above, which exercise the same `createToggleController` code path for both features).
     - Checked `docker logs smartstore_wp` — no new errors.
+  - Committed `bf5e81f` "Add product comparison (Phase 7)".
   - PHASE 7 marked complete. Ready to begin PHASE 8 — AJAX cart.
 
 ## Test Data Created (dev site, safe to reset/reseed)
