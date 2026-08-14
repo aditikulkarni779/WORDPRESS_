@@ -61,6 +61,10 @@ class Plugin {
 			return;
 		}
 
+		// Auto-updates replace plugin files without firing the activation
+		// hook, so the version check must also run on normal page loads.
+		Migrator::maybe_migrate();
+
 		$this->load_textdomain();
 		$this->load_modules();
 	}

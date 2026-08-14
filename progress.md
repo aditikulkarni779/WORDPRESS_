@@ -2,7 +2,7 @@
 
 Live tracker. Updated immediately after every action. Source of truth for current project state — no drift allowed.
 
-## Status: PHASE 2 — Plugin bootstrap (VERIFIED complete)
+## Status: PHASE 3 — Activation/deactivation/uninstall (VERIFIED complete)
 
 ## Target versions
 - WordPress: latest stable (unpinned, confirmed by user)
@@ -15,7 +15,7 @@ Live tracker. Updated immediately after every action. Source of truth for curren
 - [x] PHASE 0 — Requirements & architecture (spec approved by user)
 - [x] PHASE 1 — Docker environment (containers up + verified reachable; WP install wizard + WC plugin install still pending, deferred to when needed for testing)
 - [x] PHASE 2 — Plugin bootstrap (verified: activates clean on live WP+WC stack, no fatals)
-- [ ] PHASE 3 — Activation/deactivation/uninstall
+- [x] PHASE 3 — Activation/deactivation/uninstall (verified: defaults set, migration dispatcher wired, uninstall opt-in tested both ways)
 - [ ] PHASE 4 — Product metadata
 - [ ] PHASE 5 — Product filtering
 - [ ] PHASE 6 — Wishlist
@@ -69,7 +69,23 @@ Live tracker. Updated immediately after every action. Source of truth for curren
     - `wp option get smartstore_version` → `1.0.0`; `wp option get smartstore_db_version` → `1.0.0` — Activator confirmed running correctly.
     - `wp plugin list` → both `woocommerce` and `smartstore` show `status: active`.
     - `curl http://localhost:8080` → HTTP 200 (was 302 pre-install) — site fully live.
-  - PHASE 2 marked complete. Ready to begin PHASE 3 — Activation/deactivation/uninstall (expand Activator with default settings/migration, build `uninstall.php`).
+  - Committed `a36fe83` "Add plugin bootstrap (Phase 2)" — composer.json, composer.lock, smartstore.php, Core/{Dependencies,Plugin,Activator,Deactivator}.php. `vendor/` correctly excluded (verified via `git status` before commit).
+  - PHASE 2 marked complete.
+
+- PHASE 3 — Activation/deactivation/uninstall:
+  - Created `includes/Core/Migrator.php` — version-gated migration dispatcher (`maybe_migrate()` compares `smartstore_db_version` option to `SMARTSTORE_DB_VERSION` constant, short-circuits if current). No migration steps exist yet (first release, nothing to upgrade from) — the dispatcher itself is real and wired in for Phase 12's analytics table, not a placeholder.
+  - Expanded `includes/Core/Activator.php` — now sets `smartstore_settings` option with real spec'd defaults: `low_stock_threshold: 5` (Inventory/Phase 9), `compare_max_items: 4` (Compare/Phase 7), `analytics_retention_days: 90` (Analytics/Phase 11-12), `delete_data_on_uninstall: false` (Uninstaller — opt-in only, per Module 4 "do not delete data" default). Calls `Migrator::maybe_migrate()` at end of activation.
+  - Updated `includes/Core/Plugin.php` — `init()` now also calls `Migrator::maybe_migrate()` on every `plugins_loaded`, since WP auto-updates replace plugin files without re-firing the activation hook; version check must run on normal page loads too, not just activation. Cheap: one cached `get_option()` read when already current.
+  - Updated `includes/Core/Deactivator.php` doc comment — clarified settings/version options survive deactivation, still no scheduled events/transients to clear.
+  - Created `includes/Core/Uninstaller.php` — deletes SmartStore's own options (`smartstore_version`, `smartstore_db_version`, `smartstore_settings`) **only if** `delete_data_on_uninstall` setting is `true` (default `false` — safe by default, per Module 4: "do not delete data unless configurable/opted in"). Explicitly does not touch WP users, WC orders/products, WP posts, or other plugins' data. Documented as extended in later phases (postmeta cleanup at Phase 4, usermeta at Phase 6, custom analytics table at Phase 12) — currently only options exist as real owned data, no fake placeholder cleanup for data that doesn't exist yet.
+  - Created `smartstore/uninstall.php` — WP-required file/location, guards on `WP_UNINSTALL_PLUGIN` constant, loads autoloader, delegates to `Uninstaller::uninstall()`.
+  - **Verification run (live stack, careful to avoid destructive `wp plugin uninstall`** — that command deletes plugin files from disk, which would nuke the bind-mounted source directory, so tested `Uninstaller::uninstall()` logic directly via `wp eval` instead):
+    - `wp plugin deactivate smartstore` → `wp plugin activate smartstore` — clean cycle, no fatals.
+    - `wp option get smartstore_settings` → confirmed all 4 default keys present with correct values after reactivation.
+    - `wp eval 'Uninstaller::uninstall()'` with default `delete_data_on_uninstall: false` → `smartstore_settings` option **preserved** (confirmed via `var_export`).
+    - Flipped `delete_data_on_uninstall` to `true`, re-ran `Uninstaller::uninstall()` → `smartstore_settings` and `smartstore_version` options **deleted** (confirmed `MISSING` via `get_option()` fallback).
+    - Restored dev environment by calling `Activator::activate()` directly — defaults repopulated, site rechecked at HTTP 200.
+  - PHASE 3 marked complete. Ready to begin PHASE 4 — Product metadata.
 
 ## WordPress Dev Site Credentials (LOCAL DOCKER ONLY — not for production)
 - URL: http://localhost:8080
@@ -90,6 +106,9 @@ Live tracker. Updated immediately after every action. Source of truth for curren
 - `smartstore/includes/Core/Plugin.php`
 - `smartstore/includes/Core/Activator.php`
 - `smartstore/includes/Core/Deactivator.php`
+- `smartstore/includes/Core/Migrator.php`
+- `smartstore/includes/Core/Uninstaller.php`
+- `smartstore/uninstall.php`
 - `smartstore/vendor/` (generated by composer, git-ignored)
 - `docs/` (empty)
 
