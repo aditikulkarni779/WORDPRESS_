@@ -10,6 +10,7 @@ namespace SmartStore\Frontend;
 use SmartStore\Filtering\FilterOptions;
 use SmartStore\Filtering\ProductQuery;
 use SmartStore\RestApi\RestApiBootstrap;
+use SmartStore\Wishlist\AssetLoader as WishlistAssetLoader;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -58,10 +59,12 @@ class ProductFilterShortcode {
 			SMARTSTORE_VERSION
 		);
 
+		WishlistAssetLoader::enqueue();
+
 		wp_enqueue_script(
 			'smartstore-filter',
 			SMARTSTORE_PLUGIN_URL . 'assets/js/filter.js',
-			array(),
+			array( 'smartstore-utils', 'smartstore-wishlist' ),
 			SMARTSTORE_VERSION,
 			true
 		);

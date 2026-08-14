@@ -129,6 +129,11 @@ class ProductsController {
 					return in_array( $value, $condition_options, true );
 				},
 			),
+			'include'        => array(
+				'sanitize_callback' => static function ( $value ) {
+					return wp_parse_id_list( $value );
+				},
+			),
 		);
 	}
 }

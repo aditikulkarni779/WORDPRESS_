@@ -120,6 +120,10 @@ class ProductQuery {
 			$args['attribute_term'] = array( sanitize_title( $params['attribute_term'] ) );
 		}
 
+		if ( ! empty( $params['include'] ) ) {
+			$args['include'] = array_map( 'absint', (array) $params['include'] );
+		}
+
 		return $args;
 	}
 

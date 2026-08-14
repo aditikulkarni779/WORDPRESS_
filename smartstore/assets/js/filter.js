@@ -15,17 +15,7 @@
 		return;
 	}
 
-	/**
-	 * Encodes a value for safe insertion into HTML text/attribute content.
-	 *
-	 * @param {*} value
-	 * @return {string}
-	 */
-	function escapeHtml( value ) {
-		var div = document.createElement( 'div' );
-		div.textContent = value === null || value === undefined ? '' : String( value );
-		return div.innerHTML;
-	}
+	var escapeHtml = window.SmartStoreUtils ? window.SmartStoreUtils.escapeHtml : String;
 
 	function setStatus( message, isError ) {
 		status.textContent = message || '';
@@ -71,9 +61,21 @@
 				( product.brand ? '<div class="smartstore-product-card__brand">' + escapeHtml( product.brand ) + '</div>' : '' ) +
 				'<div class="smartstore-product-card__stock smartstore-product-card__stock--' + escapeHtml( product.stock_status ) + '">' +
 					escapeHtml( stockLabel( product.stock_status ) ) +
-				'</div>';
+				'</div>' +
+				'<button type="button" class="smartstore-wishlist-toggle" data-product-id="' + product.id + '" aria-pressed="false">' +
+					escapeHtml( wishlistAddLabel() ) +
+				'</button>';
 			grid.appendChild( li );
 		} );
+
+		if ( window.smartStoreWishlist && typeof window.smartStoreWishlist.syncButtonStates === 'function' ) {
+			window.smartStoreWishlist.syncButtonStates();
+		}
+	}
+
+	function wishlistAddLabel() {
+		var wishlistConfig = window.smartStoreWishlistConfig;
+		return wishlistConfig && wishlistConfig.i18n && wishlistConfig.i18n.add ? wishlistConfig.i18n.add : 'Add to Wishlist';
 	}
 
 	function renderPagination( pageInfo ) {

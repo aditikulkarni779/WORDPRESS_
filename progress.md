@@ -2,7 +2,7 @@
 
 Live tracker. Updated immediately after every action. Source of truth for current project state — no drift allowed.
 
-## Status: PHASE 5 — Product filtering (VERIFIED complete)
+## Status: PHASE 6 — Wishlist (VERIFIED complete)
 
 ## Target versions
 - WordPress: latest stable (unpinned, confirmed by user)
@@ -18,7 +18,7 @@ Live tracker. Updated immediately after every action. Source of truth for curren
 - [x] PHASE 3 — Activation/deactivation/uninstall (verified: defaults set, migration dispatcher wired, uninstall opt-in tested both ways)
 - [x] PHASE 4 — Product metadata (verified: save/sanitize/nonce/whitelist/frontend-display all tested against live product)
 - [x] PHASE 5 — Product filtering (verified: all filter params tested against 3 real products with varied price/stock/brand/condition; caught and fixed 2 real bugs during testing)
-- [ ] PHASE 6 — Wishlist
+- [x] PHASE 6 — Wishlist (verified: auth add/dedupe/remove/isolation + draft-product rejection + guest client-side + frontend rendering all tested live)
 - [ ] PHASE 7 — Product comparison
 - [ ] PHASE 8 — AJAX cart
 - [ ] PHASE 9 — Inventory management
@@ -122,7 +122,30 @@ Live tracker. Updated immediately after every action. Source of truth for curren
     - Enabled pretty permalinks (`wp rewrite structure`) — needed for clean `/wp-json/...` REST routing in this dev environment.
     - Created a real page with `[smartstore_products]` in its content, fetched it live — confirmed filter form (11 matches for filter-related markup), grid container, enqueued `filter.js`/`filter.css`, and `smartStoreFilterConfig` all present and correctly populated (REST URL, working nonce). Cleaned up the test page afterward.
     - Checked `docker logs smartstore_wp` post-fix — no new errors (the one fatal in the log is the pre-fix Bug 1 occurrence, already resolved and re-verified clean).
-  - PHASE 5 marked complete. Ready to begin PHASE 6 — Wishlist.
+  - Committed `0a3ebcd` "Add product filtering with REST API (Phase 5)".
+  - PHASE 5 marked complete.
+
+- PHASE 6 — Wishlist:
+  - Created `includes/Wishlist/WishlistRepository.php` — usermeta `smartstore_wishlist` (array of product IDs) for authenticated users. No custom table — usermeta is the right-sized WP API for a small user-scoped list, matches the Phase 0 decision.
+  - Extended `includes/Filtering/ProductQuery.php` + `includes/RestApi/ProductsController.php` with an `include` param (`wp_parse_id_list`) — needed to hydrate a guest's locally-stored product IDs into full product data via the existing products endpoint; also sets up Phase 7 (compare) to reuse the same mechanism.
+  - Created `includes/RestApi/WishlistController.php` — `GET/POST smartstore/v1/wishlist`, `DELETE smartstore/v1/wishlist/{id}`, all requiring `is_user_logged_in()`. Documented decision: no separate nonce re-check, since WP core's `rest_cookie_check_errors` already rejects cookie-authenticated requests with a missing/invalid `X-WP-Nonce` before `permission_callback` runs (same pattern as core WP REST controllers). `add_item` validates the product exists and is published before adding (rejects drafts/trashed/nonexistent IDs with a 404 `WP_Error`). Registered in `RestApiBootstrap`.
+  - Created `includes/Wishlist/WishlistButton.php` — renders the toggle button on the single product page via `woocommerce_single_product_summary`; server-known initial state for logged-in users, default "Add" state for guests (PHP can't read localStorage — corrected client-side).
+  - Created `includes/Wishlist/AssetLoader.php` — single shared enqueue/localize point for wishlist JS, used by the button, the filter grid (cards now include wishlist toggles), and the dedicated wishlist page, avoiding triplicated enqueue code.
+  - Created `includes/Wishlist/WishlistPageShortcode.php` + `templates/wishlist-page.php` — `[smartstore_wishlist]` shortcode.
+  - Created `assets/js/utils.js` (`SmartStoreUtils.escapeHtml`) — extracted from `filter.js` (which now depends on it) so there's exactly one HTML-escaping implementation shared across scripts (DRY, and a single place to get XSS-escaping right).
+  - Created `assets/js/wishlist.js` — event-delegated click handler covers every `.smartstore-wishlist-toggle` button on the page regardless of when it was rendered (server-rendered or injected later by `filter.js`). Authenticated: REST POST/DELETE, caches fetched wishlist IDs in memory to avoid refetching on every grid render, reverts button state on request failure. Guest: `localStorage` only, wrapped in try/catch (private-browsing/quota-safe). Also drives the dedicated wishlist page grid (fetches via REST for auth users, via `products?include=` hydration for guests).
+  - Updated `assets/js/filter.js` — cards now render a wishlist toggle button; calls `window.smartStoreWishlist.syncButtonStates()` after each render so newly-injected cards reflect correct wishlist state.
+  - Wired `WishlistButton` and `WishlistPageShortcode` into `Plugin::load_modules()`; `ProductFilterShortcode` now also enqueues wishlist assets with `filter.js` declared dependent on `smartstore-utils`/`smartstore-wishlist`.
+  - **Verification run (live stack):**
+    - `curl` GET/POST `/wishlist` with no auth → both correctly `401 rest_forbidden`.
+    - Simulated an authenticated session (`wp_set_current_user`) and drove `WishlistController` directly (same pattern used successfully in Phase 4/5 testing): initial `GET` → empty; `POST` product 11 → added, hydrated with correct product data; **duplicate `POST` of the same product → count stayed at 1** (dedupe confirmed); `POST` with a nonexistent product ID (99999) → correctly rejected as `smartstore_invalid_product` / 404; `DELETE` product 11 → removed, list back to empty.
+    - Created a real **draft** (unpublished) product and attempted to add it to the wishlist → correctly rejected (draft/unpublished products can't be wishlisted, matching the `add_item` publish-status check). Cleaned up afterward.
+    - Created a second real WP user, added a product to user 1's wishlist, switched `wp_set_current_user` to user 2, called `GET /wishlist` → **0 products** — confirmed per-user data isolation (no cross-user leakage via usermeta). Cleaned up test user afterward.
+    - Fetched the live single product page (`/product/smartstore-test-widget/`) — confirmed the wishlist button renders with correct `data-product-id`, `aria-pressed="false"` (guest, product not in local storage), and both `utils.js`/`wishlist.js` are enqueued with correct localized config (REST URLs, nonce, `isLoggedIn`).
+    - Created a temporary page with `[smartstore_products]` — confirmed `utils.js`, `wishlist.js`, and `filter.js` all load together with both configs present (filter + wishlist), so grid-card wishlist buttons have everything they need.
+    - Created a temporary page with `[smartstore_wishlist]` — confirmed the grid/status container markup renders correctly. Both temporary pages deleted after verification.
+    - Checked `docker logs smartstore_wp` — no new errors (only the pre-existing, already-fixed Phase 5 log entry remains from before that fix).
+  - PHASE 6 marked complete. Ready to begin PHASE 7 — Product comparison.
 
 ## Test Data Created (dev site, safe to reset/reseed)
 - Product ID 11 "SmartStore Test Widget" — $29.99, in stock, brand="Acme Corp", warranty="24 months", condition="refurbished", featured_spec="IP68 waterproof", internal_sku_group="GRP-42", min_order_qty=5.
@@ -167,6 +190,14 @@ Live tracker. Updated immediately after every action. Source of truth for curren
 - `smartstore/templates/product-grid.php`
 - `smartstore/assets/js/filter.js`
 - `smartstore/assets/css/filter.css`
+- `smartstore/includes/Wishlist/WishlistRepository.php`
+- `smartstore/includes/RestApi/WishlistController.php`
+- `smartstore/includes/Wishlist/WishlistButton.php`
+- `smartstore/includes/Wishlist/AssetLoader.php`
+- `smartstore/includes/Wishlist/WishlistPageShortcode.php`
+- `smartstore/templates/wishlist-page.php`
+- `smartstore/assets/js/utils.js`
+- `smartstore/assets/js/wishlist.js`
 - `smartstore/vendor/` (generated by composer, git-ignored)
 - `docs/` (empty)
 

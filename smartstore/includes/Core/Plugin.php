@@ -99,6 +99,9 @@ class Plugin {
 		$this->modules['rest_api']                 = new \SmartStore\RestApi\RestApiBootstrap();
 		$this->modules['filter_options']           = new \SmartStore\Filtering\FilterOptions();
 		$this->modules['product_filter_shortcode'] = new \SmartStore\Frontend\ProductFilterShortcode();
+
+		$this->modules['wishlist_button'] = new \SmartStore\Wishlist\WishlistButton();
+		$this->modules['wishlist_page']   = new \SmartStore\Wishlist\WishlistPageShortcode();
 	}
 
 	/**
