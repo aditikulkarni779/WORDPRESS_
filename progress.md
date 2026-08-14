@@ -145,6 +145,7 @@ Live tracker. Updated immediately after every action. Source of truth for curren
     - Created a temporary page with `[smartstore_products]` — confirmed `utils.js`, `wishlist.js`, and `filter.js` all load together with both configs present (filter + wishlist), so grid-card wishlist buttons have everything they need.
     - Created a temporary page with `[smartstore_wishlist]` — confirmed the grid/status container markup renders correctly. Both temporary pages deleted after verification.
     - Checked `docker logs smartstore_wp` — no new errors (only the pre-existing, already-fixed Phase 5 log entry remains from before that fix).
+  - Committed `956d072` "Add wishlist (Phase 6)".
   - PHASE 6 marked complete. Ready to begin PHASE 7 — Product comparison.
 
 ## Test Data Created (dev site, safe to reset/reseed)
