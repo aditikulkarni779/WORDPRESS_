@@ -2,7 +2,7 @@
 
 Live tracker. Updated immediately after every action. Source of truth for current project state — no drift allowed.
 
-## Status: PHASE 3 — Activation/deactivation/uninstall (VERIFIED complete)
+## Status: PHASE 4 — Product metadata (VERIFIED complete)
 
 ## Target versions
 - WordPress: latest stable (unpinned, confirmed by user)
@@ -16,7 +16,7 @@ Live tracker. Updated immediately after every action. Source of truth for curren
 - [x] PHASE 1 — Docker environment (containers up + verified reachable; WP install wizard + WC plugin install still pending, deferred to when needed for testing)
 - [x] PHASE 2 — Plugin bootstrap (verified: activates clean on live WP+WC stack, no fatals)
 - [x] PHASE 3 — Activation/deactivation/uninstall (verified: defaults set, migration dispatcher wired, uninstall opt-in tested both ways)
-- [ ] PHASE 4 — Product metadata
+- [x] PHASE 4 — Product metadata (verified: save/sanitize/nonce/whitelist/frontend-display all tested against live product)
 - [ ] PHASE 5 — Product filtering
 - [ ] PHASE 6 — Wishlist
 - [ ] PHASE 7 — Product comparison
@@ -85,7 +85,24 @@ Live tracker. Updated immediately after every action. Source of truth for curren
     - `wp eval 'Uninstaller::uninstall()'` with default `delete_data_on_uninstall: false` → `smartstore_settings` option **preserved** (confirmed via `var_export`).
     - Flipped `delete_data_on_uninstall` to `true`, re-ran `Uninstaller::uninstall()` → `smartstore_settings` and `smartstore_version` options **deleted** (confirmed `MISSING` via `get_option()` fallback).
     - Restored dev environment by calling `Activator::activate()` directly — defaults repopulated, site rechecked at HTTP 200.
-  - PHASE 3 marked complete. Ready to begin PHASE 4 — Product metadata.
+  - Committed `480fe68` "Add activation/deactivation/uninstall lifecycle (Phase 3)" — Migrator.php, Uninstaller.php, uninstall.php, updated Activator/Deactivator/Plugin.
+  - PHASE 3 marked complete.
+
+- PHASE 4 — Product metadata:
+  - Created `includes/ProductMeta/FieldRegistry.php` — single source of truth for 6 spec'd fields (brand, warranty_period, condition [select: new/used/refurbished], featured_spec, internal_sku_group [flagged `internal: true`, never shown to customers], min_order_qty [number, default 1, min 1]). Postmeta keys prefixed `_smartstore_` (underscore hides from WP's generic Custom Fields UI, matches WC convention). Fields live at parent-product level only — applies uniformly to simple and variable products; no per-variation override implemented since spec doesn't call for it.
+  - Created `includes/ProductMeta/AdminUI.php` — adds "SmartStore" tab to WooCommerce's existing product-data metabox (`woocommerce_product_data_tabs`/`_panels`), renders fields via `woocommerce_wp_select`/`woocommerce_wp_text_input` (WC's own helpers, which escape output internally). Reuses WC's existing form/nonce rather than a separate admin screen.
+  - Created `includes/ProductMeta/SaveHandler.php` — hooked to `woocommerce_process_product_meta`. Security: re-verifies `woocommerce_meta_nonce` nonce (defense-in-depth — WC already checks it before firing this action, but not relied on solely) + explicit `current_user_can('edit_product', $product_id)` check before writing anything. Sanitizes per field type: `sanitize_text_field()` for text, whitelist `array_key_exists()` check against declared options for select (rejects anything not in the list, including injection attempts), `absint()` + `max($value, $min)` for number.
+  - Created `includes/ProductMeta/DisplayHandler.php` + `templates/product-meta.php` — renders populated fields on `woocommerce_single_product_summary` (priority 25, after price/short-desc), skips fields flagged `internal`, all output through `esc_html()`/`esc_attr()`. Renders nothing if no fields are set (no empty block).
+  - Wired all three into `includes/Core/Plugin.php::load_modules()`.
+  - **Verification run (live stack):**
+    - Created test product (ID 11, "SmartStore Test Widget") via `wp wc product create`.
+    - Simulated a real admin save (`wp_set_current_user`, valid nonce, POST payload including an XSS payload `Acme <script>alert(1)</script> Corp` as brand, negative MOQ `-5`) by calling `SaveHandler::save(11)` directly — confirmed: script tag stripped by `sanitize_text_field()` → saved as `Acme  Corp`... actually saved as `Acme Corp` (tags removed), MOQ correctly clamped to positive `5` via `absint()`.
+    - Sent an invalid `condition` value containing a SQL-injection-shaped string (`not_a_real_option; DROP TABLE wp_posts;`) — correctly rejected to empty string by the whitelist check (never reached the database as anything but a rejected string; SmartStore doesn't do raw SQL here at all, `update_post_meta()` is parameterized by WP core regardless, but the whitelist check itself is what's being verified).
+    - Sent a save request with **no nonce** — confirmed brand value was **not** overwritten (stayed at prior sanitized value), proving nonce enforcement blocks the write.
+    - Fetched the live product page (`curl http://localhost:8080/?product=smartstore-test-widget`) — confirmed the SmartStore product-details block renders with correct escaped values (brand, warranty, condition label "Refurbished", featured spec, MOQ) and confirmed `internal_sku_group` is **absent** from frontend output despite being set in postmeta.
+    - Checked `docker logs smartstore_wp` — no PHP fatals/warnings from any SmartStore code across the whole test run.
+    - Confirmed `wp plugin list` still shows `smartstore: active` after all tests.
+  - PHASE 4 marked complete. Ready to begin PHASE 5 — Product filtering.
 
 ## WordPress Dev Site Credentials (LOCAL DOCKER ONLY — not for production)
 - URL: http://localhost:8080
@@ -109,6 +126,11 @@ Live tracker. Updated immediately after every action. Source of truth for curren
 - `smartstore/includes/Core/Migrator.php`
 - `smartstore/includes/Core/Uninstaller.php`
 - `smartstore/uninstall.php`
+- `smartstore/includes/ProductMeta/FieldRegistry.php`
+- `smartstore/includes/ProductMeta/AdminUI.php`
+- `smartstore/includes/ProductMeta/SaveHandler.php`
+- `smartstore/includes/ProductMeta/DisplayHandler.php`
+- `smartstore/templates/product-meta.php`
 - `smartstore/vendor/` (generated by composer, git-ignored)
 - `docs/` (empty)
 

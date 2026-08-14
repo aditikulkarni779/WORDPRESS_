@@ -92,7 +92,9 @@ class Plugin {
 	 * @return void
 	 */
 	private function load_modules(): void {
-		// Modules are registered here, in dependency order, as each phase implements them.
+		$this->modules['product_meta_admin']   = new \SmartStore\ProductMeta\AdminUI();
+		$this->modules['product_meta_save']    = new \SmartStore\ProductMeta\SaveHandler();
+		$this->modules['product_meta_display'] = new \SmartStore\ProductMeta\DisplayHandler();
 	}
 
 	/**
