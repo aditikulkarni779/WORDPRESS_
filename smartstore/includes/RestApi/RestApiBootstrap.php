@@ -37,5 +37,6 @@ class RestApiBootstrap {
 	public function register_routes(): void {
 		( new ProductsController() )->register_routes();
 		( new WishlistController() )->register_routes();
+		( new CompareController() )->register_routes();
 	}
 }

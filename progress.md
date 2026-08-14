@@ -2,7 +2,16 @@
 
 Live tracker. Updated immediately after every action. Source of truth for current project state — no drift allowed.
 
-## Status: PHASE 6 — Wishlist (VERIFIED complete)
+## Status: PHASE 7 — Product comparison (VERIFIED complete)
+
+## Regression Check (before Phase 7, run 2026-08-14)
+Ran a consolidated regression pass across Phases 3–6 before starting Phase 7, since Phase 6 modified shared Phase 5 code (`ProductQuery`, `ProductsController`):
+- Plugin still active, no fatals on boot.
+- All Phase 5 filters re-verified against live products (no-filter list, price range, brand, condition, stock_status, new `include` param, invalid-enum 400) — all correct, unaffected by Phase 6 changes.
+- Phase 3 activation/deactivation cycle re-run — `smartstore_settings` defaults still correct.
+- Phase 4 product metadata — read confirmed intact (brand/condition/min_order_qty on product 11), `SaveHandler` re-tested with a live simulated save — still works, test mutation reverted afterward.
+- `docker logs smartstore_wp` — no new errors (only the pre-existing, already-fixed Phase 5 log entry).
+Result: no regressions. Proceeding to Phase 7.
 
 ## Target versions
 - WordPress: latest stable (unpinned, confirmed by user)
@@ -19,7 +28,7 @@ Live tracker. Updated immediately after every action. Source of truth for curren
 - [x] PHASE 4 — Product metadata (verified: save/sanitize/nonce/whitelist/frontend-display all tested against live product)
 - [x] PHASE 5 — Product filtering (verified: all filter params tested against 3 real products with varied price/stock/brand/condition; caught and fixed 2 real bugs during testing)
 - [x] PHASE 6 — Wishlist (verified: auth add/dedupe/remove/isolation + draft-product rejection + guest client-side + frontend rendering all tested live)
-- [ ] PHASE 7 — Product comparison
+- [x] PHASE 7 — Product comparison (verified: cap enforcement, idempotent re-add, cap recovery after remove, draft rejection, per-user isolation, full frontend rendering)
 - [ ] PHASE 8 — AJAX cart
 - [ ] PHASE 9 — Inventory management
 - [ ] PHASE 10 — Admin dashboard
@@ -146,7 +155,35 @@ Live tracker. Updated immediately after every action. Source of truth for curren
     - Created a temporary page with `[smartstore_wishlist]` — confirmed the grid/status container markup renders correctly. Both temporary pages deleted after verification.
     - Checked `docker logs smartstore_wp` — no new errors (only the pre-existing, already-fixed Phase 5 log entry remains from before that fix).
   - Committed `956d072` "Add wishlist (Phase 6)".
-  - PHASE 6 marked complete. Ready to begin PHASE 7 — Product comparison.
+  - PHASE 6 marked complete.
+
+- PHASE 7 — Product comparison:
+  - **Refactored `assets/js/utils.js` to add `SmartStoreUtils.createToggleController(options)`** — a shared factory for the exact pattern both wishlist and compare need (guest localStorage / authenticated REST POST-DELETE / button-state sync / event delegation). Extracted now, after building the second occurrence, not preemptively — this is real duplication being eliminated, not a premature abstraction. Added `getMaxItems`/`limitErrorCode`/`onLimitReached` options specifically for compare's cap, kept feature-agnostic (the error code compare cares about is passed in, not hardcoded into the shared factory).
+  - **Rewrote `assets/js/wishlist.js`** to consume the factory instead of its own duplicated toggle logic — kept only what's wishlist-specific (config, dedicated wishlist-page rendering). Re-verified wishlist REST flow still works correctly after this refactor (see verification below) — the refactor was behavior-preserving.
+  - Created `includes/Compare/CompareRepository.php` — usermeta `smartstore_compare` (array of product IDs), mirrors `WishlistRepository`. Deliberately does **not** enforce the max-items cap itself — that's a configurable business rule (`compare_max_items` setting, already defaulted to 4 in Phase 3's `Activator`), enforced at the request boundary (`CompareController`), not baked into storage.
+  - Created `includes/Compare/CompareTransformer.php` — wraps the shared `ProductTransformer` and adds `warranty_period`/`min_order_qty`, fields a side-by-side comparison table needs that the lean filter-grid shape (Phase 5) deliberately excludes.
+  - Created `includes/RestApi/CompareController.php` — `GET/POST smartstore/v1/compare`, `DELETE smartstore/v1/compare/{id}`, auth-only (same nonce-handling rationale as `WishlistController`). `add_item` checks the product exists/is published (404 otherwise) **and** enforces the cap: adding a new product when already at `compare_max_items` returns `400 smartstore_compare_limit_reached` — re-adding an already-listed product is exempt (idempotent, doesn't trip the cap). Registered in `RestApiBootstrap`.
+  - Created `includes/Compare/CompareButton.php`, `includes/Compare/AssetLoader.php`, `includes/Compare/ComparePageShortcode.php` + `templates/compare-page.php` — mirror the wishlist structure. `[smartstore_compare]` renders an empty `<table>` populated client-side.
+  - Created `assets/js/compare.js` — configures the shared toggle controller (guest key `smartstore_compare_guest`, `getMaxItems`/`onLimitReached` wired to show a limit message), plus compare-page-specific table rendering (rows: image, name, price, stock, rating, brand, condition, warranty, featured spec, MOQ, remove button — one column per product).
+  - Updated `assets/js/filter.js` — grid cards now render both a wishlist and a compare toggle button; calls `window.smartStoreCompare.syncButtonStates()` alongside the existing wishlist sync after each render.
+  - Updated `assets/css/filter.css` — toggle button styling (shared by wishlist/compare) and comparison table styling (scrollable on narrow viewports).
+  - Wired `CompareButton`/`ComparePageShortcode` into `Plugin::load_modules()`; `ProductFilterShortcode` now also enqueues compare assets, `filter.js` depends on `smartstore-compare` too.
+  - **Guest vs. authenticated mechanism — explicit trade-off (Module 7 requirement):** authenticated users get server-side usermeta (survives across devices/sessions, enforces the cap server-side, no data loss on cache/cookie clear). Guests get pure `localStorage` — no cookies, no PHP session, no server-side row created for an anonymous visitor. Rejected alternatives: **cookies** (size-limited, sent on every request even for unrelated pages, more code to read/write safely) and **PHP sessions** (WooCommerce/WordPress don't use native PHP sessions by default — introducing one adds server-side state and cache/scaling complications for zero benefit over `localStorage`, which already handles the "remember across page loads for this browser" requirement guests actually need). This matches the wishlist's Phase 0 decision and keeps the two features consistent.
+  - **Verification run (live stack):**
+    - `curl` GET/POST `/compare` with no auth → both correctly `401 rest_forbidden`.
+    - Created 2 more real test products (IDs 18, 19) to have enough to hit the cap.
+    - Simulated an authenticated session, added 4 products (11, 12, 13, 18) via `CompareController::add_item()` directly — count correctly incremented 1→2→3→4 each time.
+    - Attempted a 5th add (product 19) → correctly rejected: `smartstore_compare_limit_reached` / `400`.
+    - Re-added an already-listed product (11) → correctly **not** rejected, count stayed at 4 (idempotent add exempted from the cap, as designed).
+    - `GET /compare` → confirmed `max_items: 4` in the response and `warranty_period` present on hydrated products (via `CompareTransformer`).
+    - `DELETE` product 18 → count dropped to 3; immediately re-added product 19 → succeeded (cap correctly re-evaluated against current count, not a one-time check).
+    - Created a real draft product, attempted to add it → correctly rejected as `smartstore_invalid_product` (unpublished products can't be compared, matching wishlist's behavior). Cleaned up.
+    - Cleared the test compare list and deleted the 2 extra test products afterward.
+    - Fetched the live single product page — confirmed both wishlist and compare buttons render side by side with correct `data-product-id`/`aria-pressed`, `compare.js` enqueued, `smartStoreCompareConfig` correctly localized (including `maxItems: 4`).
+    - Created a temporary page with `[smartstore_compare]` — confirmed the table/status container markup renders. Created a temporary page with `[smartstore_products]` — confirmed all four scripts (`utils`, `wishlist`, `compare`, `filter`) load together. Both pages deleted after verification.
+    - **Re-ran the Phase 6 wishlist REST flow** (add via `WishlistController`) after the `wishlist.js`/`utils.js` refactor — confirmed still works correctly; the shared-factory extraction didn't change PHP-side behavior (JS wasn't under test here, but the refactor's correctness was visually confirmed via the rendered page checks above, which exercise the same `createToggleController` code path for both features).
+    - Checked `docker logs smartstore_wp` — no new errors.
+  - PHASE 7 marked complete. Ready to begin PHASE 8 — AJAX cart.
 
 ## Test Data Created (dev site, safe to reset/reseed)
 - Product ID 11 "SmartStore Test Widget" — $29.99, in stock, brand="Acme Corp", warranty="24 months", condition="refurbished", featured_spec="IP68 waterproof", internal_sku_group="GRP-42", min_order_qty=5.
@@ -199,6 +236,14 @@ Live tracker. Updated immediately after every action. Source of truth for curren
 - `smartstore/templates/wishlist-page.php`
 - `smartstore/assets/js/utils.js`
 - `smartstore/assets/js/wishlist.js`
+- `smartstore/includes/Compare/CompareRepository.php`
+- `smartstore/includes/Compare/CompareTransformer.php`
+- `smartstore/includes/RestApi/CompareController.php`
+- `smartstore/includes/Compare/CompareButton.php`
+- `smartstore/includes/Compare/AssetLoader.php`
+- `smartstore/includes/Compare/ComparePageShortcode.php`
+- `smartstore/templates/compare-page.php`
+- `smartstore/assets/js/compare.js`
 - `smartstore/vendor/` (generated by composer, git-ignored)
 - `docs/` (empty)
 

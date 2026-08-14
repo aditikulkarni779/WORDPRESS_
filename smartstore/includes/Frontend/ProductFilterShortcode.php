@@ -11,6 +11,7 @@ use SmartStore\Filtering\FilterOptions;
 use SmartStore\Filtering\ProductQuery;
 use SmartStore\RestApi\RestApiBootstrap;
 use SmartStore\Wishlist\AssetLoader as WishlistAssetLoader;
+use SmartStore\Compare\AssetLoader as CompareAssetLoader;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -60,11 +61,12 @@ class ProductFilterShortcode {
 		);
 
 		WishlistAssetLoader::enqueue();
+		CompareAssetLoader::enqueue();
 
 		wp_enqueue_script(
 			'smartstore-filter',
 			SMARTSTORE_PLUGIN_URL . 'assets/js/filter.js',
-			array( 'smartstore-utils', 'smartstore-wishlist' ),
+			array( 'smartstore-utils', 'smartstore-wishlist', 'smartstore-compare' ),
 			SMARTSTORE_VERSION,
 			true
 		);

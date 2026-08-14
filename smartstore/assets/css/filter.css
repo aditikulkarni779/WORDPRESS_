@@ -117,6 +117,55 @@
 	outline-offset: 2px;
 }
 
+.smartstore-wishlist-toggle,
+.smartstore-compare-toggle {
+	display: block;
+	width: 100%;
+	margin-top: 0.5rem;
+	padding: 0.4rem 0.6rem;
+	border: 1px solid #ccc;
+	background: #fff;
+	border-radius: 3px;
+	cursor: pointer;
+	font-size: 0.85rem;
+}
+
+.smartstore-wishlist-toggle.is-active,
+.smartstore-compare-toggle.is-active {
+	border-color: #2271b1;
+	background: #f0f6fc;
+	font-weight: 600;
+}
+
+.smartstore-compare-table-scroll {
+	overflow-x: auto;
+}
+
+.smartstore-compare-table {
+	border-collapse: collapse;
+	width: 100%;
+}
+
+.smartstore-compare-table th,
+.smartstore-compare-table td {
+	border: 1px solid #e0e0e0;
+	padding: 0.75rem;
+	text-align: left;
+	vertical-align: top;
+	min-width: 160px;
+}
+
+.smartstore-compare-table th[scope="row"] {
+	background: #f6f7f7;
+	font-weight: 600;
+	min-width: 120px;
+}
+
+.smartstore-compare-table__image {
+	max-width: 100px;
+	height: auto;
+}
+
 @media (max-width: 600px) {
 	.smartstore-filters {
 		flex-direction: column;

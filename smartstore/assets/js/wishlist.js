@@ -2,182 +2,25 @@
  * SmartStore wishlist — toggle buttons (single product page + product grid
  * cards) plus the dedicated wishlist page grid.
  *
- * Authenticated users: REST API (smartstore/v1/wishlist), server is the
- * source of truth. Guests: localStorage only, no server round trip.
+ * Toggle button behavior (guest localStorage / authenticated REST / state
+ * sync) is shared with compare.js via SmartStoreUtils.createToggleController.
+ * This file only adds what's wishlist-specific: config, the "Add"/"Remove"
+ * labels, and rendering the dedicated wishlist page grid.
  */
 ( function () {
 	'use strict';
 
 	var config = window.smartStoreWishlistConfig || {};
 	var escapeHtml = window.SmartStoreUtils ? window.SmartStoreUtils.escapeHtml : String;
-	var GUEST_STORAGE_KEY = 'smartstore_wishlist_guest';
 
-	/** Cache of the authenticated user's wishlist product IDs, fetched once. */
-	var authWishlistIds = null;
-
-	function getGuestIds() {
-		try {
-			var raw = window.localStorage.getItem( GUEST_STORAGE_KEY );
-			var ids = raw ? JSON.parse( raw ) : [];
-			return Array.isArray( ids ) ? ids.map( Number ) : [];
-		} catch ( error ) {
-			return [];
-		}
-	}
-
-	function setGuestIds( ids ) {
-		try {
-			window.localStorage.setItem( GUEST_STORAGE_KEY, JSON.stringify( ids ) );
-		} catch ( error ) {
-			// localStorage unavailable (private browsing, quota, etc.) — guest wishlist just won't persist across reloads.
-		}
-	}
-
-	function updateButtonState( button, isActive ) {
-		button.classList.toggle( 'is-active', isActive );
-		button.setAttribute( 'aria-pressed', isActive ? 'true' : 'false' );
-		button.textContent = isActive
-			? ( config.i18n && config.i18n.remove ? config.i18n.remove : 'Remove from Wishlist' )
-			: ( config.i18n && config.i18n.add ? config.i18n.add : 'Add to Wishlist' );
-	}
-
-	function toggleGuest( button, productId ) {
-		var ids = getGuestIds();
-		var index = ids.indexOf( productId );
-		var isActive;
-
-		if ( index === -1 ) {
-			ids.push( productId );
-			isActive = true;
-		} else {
-			ids.splice( index, 1 );
-			isActive = false;
-		}
-
-		setGuestIds( ids );
-		updateButtonState( button, isActive );
-	}
-
-	function toggleAuthenticated( button, productId ) {
-		var isActive = button.classList.contains( 'is-active' );
-		var isRemoving = isActive;
-		var url = isRemoving ? config.restUrl + '/' + productId : config.restUrl;
-		var fetchOptions = {
-			method: isRemoving ? 'DELETE' : 'POST',
-			headers: { 'X-WP-Nonce': config.nonce || '' },
-		};
-
-		if ( ! isRemoving ) {
-			fetchOptions.headers['Content-Type'] = 'application/json';
-			fetchOptions.body = JSON.stringify( { product_id: productId } );
-		}
-
-		button.disabled = true;
-
-		fetch( url, fetchOptions )
-			.then( function ( response ) {
-				if ( ! response.ok ) {
-					throw new Error( 'Request failed with status ' + response.status );
-				}
-				return response.json();
-			} )
-			.then( function ( json ) {
-				if ( ! json.success ) {
-					throw new Error( 'Unexpected response' );
-				}
-
-				if ( authWishlistIds !== null ) {
-					if ( isRemoving ) {
-						authWishlistIds = authWishlistIds.filter( function ( id ) {
-							return id !== productId;
-						} );
-					} else if ( authWishlistIds.indexOf( productId ) === -1 ) {
-						authWishlistIds.push( productId );
-					}
-				}
-
-				updateButtonState( button, ! isRemoving );
-			} )
-			.catch( function () {
-				updateButtonState( button, isActive ); // Revert optimistic-looking state on failure.
-			} )
-			.finally( function () {
-				button.disabled = false;
-			} );
-	}
-
-	function fetchAuthWishlistIds( callback ) {
-		if ( authWishlistIds !== null ) {
-			callback( authWishlistIds );
-			return;
-		}
-
-		fetch( config.restUrl, { headers: { 'X-WP-Nonce': config.nonce || '' } } )
-			.then( function ( response ) {
-				return response.ok ? response.json() : Promise.reject( new Error( 'failed' ) );
-			} )
-			.then( function ( json ) {
-				authWishlistIds = ( json.data.products || [] ).map( function ( product ) {
-					return product.id;
-				} );
-				callback( authWishlistIds );
-			} )
-			.catch( function () {
-				authWishlistIds = [];
-				callback( authWishlistIds );
-			} );
-	}
-
-	/**
-	 * Corrects every wishlist toggle button on the page to reflect actual
-	 * wishlist state. Needed because server-rendered buttons only know
-	 * this for the single-product page (auth users); grid cards rendered
-	 * by filter.js always start in the default "Add" state.
-	 */
-	function syncButtonStates() {
-		var buttons = document.querySelectorAll( '.smartstore-wishlist-toggle[data-product-id]' );
-
-		if ( buttons.length === 0 ) {
-			return;
-		}
-
-		if ( config.isLoggedIn ) {
-			fetchAuthWishlistIds( function ( ids ) {
-				buttons.forEach( function ( button ) {
-					var id = Number( button.getAttribute( 'data-product-id' ) );
-					updateButtonState( button, ids.indexOf( id ) !== -1 );
-				} );
-			} );
-		} else {
-			var guestIds = getGuestIds();
-			buttons.forEach( function ( button ) {
-				var id = Number( button.getAttribute( 'data-product-id' ) );
-				updateButtonState( button, guestIds.indexOf( id ) !== -1 );
-			} );
-		}
-	}
-
-	document.addEventListener( 'click', function ( event ) {
-		var button = event.target.closest( '.smartstore-wishlist-toggle' );
-
-		if ( ! button ) {
-			return;
-		}
-
-		var productId = Number( button.getAttribute( 'data-product-id' ) );
-
-		if ( ! productId ) {
-			return;
-		}
-
-		if ( config.isLoggedIn ) {
-			toggleAuthenticated( button, productId );
-		} else {
-			toggleGuest( button, productId );
-		}
+	var controller = window.SmartStoreUtils.createToggleController( {
+		selector: '.smartstore-wishlist-toggle',
+		guestStorageKey: 'smartstore_wishlist_guest',
+		restUrl: config.restUrl,
+		nonce: config.nonce,
+		isLoggedIn: config.isLoggedIn,
+		i18n: config.i18n,
 	} );
-
-	syncButtonStates();
 
 	// --- Dedicated wishlist page ([smartstore_wishlist]) ---
 
@@ -248,7 +91,7 @@
 		if ( config.isLoggedIn ) {
 			request = fetch( config.restUrl, { headers: { 'X-WP-Nonce': config.nonce || '' } } );
 		} else {
-			var ids = getGuestIds();
+			var ids = controller.getGuestIds();
 
 			if ( ids.length === 0 ) {
 				renderList( [] );
@@ -286,6 +129,6 @@
 	loadWishlistPage();
 
 	window.smartStoreWishlist = {
-		syncButtonStates: syncButtonStates,
+		syncButtonStates: controller.syncButtonStates,
 	};
 } )();

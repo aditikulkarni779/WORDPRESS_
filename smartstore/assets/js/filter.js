@@ -64,6 +64,9 @@
 				'</div>' +
 				'<button type="button" class="smartstore-wishlist-toggle" data-product-id="' + product.id + '" aria-pressed="false">' +
 					escapeHtml( wishlistAddLabel() ) +
+				'</button>' +
+				'<button type="button" class="smartstore-compare-toggle" data-product-id="' + product.id + '" aria-pressed="false">' +
+					escapeHtml( compareAddLabel() ) +
 				'</button>';
 			grid.appendChild( li );
 		} );
@@ -71,11 +74,20 @@
 		if ( window.smartStoreWishlist && typeof window.smartStoreWishlist.syncButtonStates === 'function' ) {
 			window.smartStoreWishlist.syncButtonStates();
 		}
+
+		if ( window.smartStoreCompare && typeof window.smartStoreCompare.syncButtonStates === 'function' ) {
+			window.smartStoreCompare.syncButtonStates();
+		}
 	}
 
 	function wishlistAddLabel() {
 		var wishlistConfig = window.smartStoreWishlistConfig;
 		return wishlistConfig && wishlistConfig.i18n && wishlistConfig.i18n.add ? wishlistConfig.i18n.add : 'Add to Wishlist';
+	}
+
+	function compareAddLabel() {
+		var compareConfig = window.smartStoreCompareConfig;
+		return compareConfig && compareConfig.i18n && compareConfig.i18n.add ? compareConfig.i18n.add : 'Add to Compare';
 	}
 
 	function renderPagination( pageInfo ) {

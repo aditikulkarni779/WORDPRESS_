@@ -102,6 +102,9 @@ class Plugin {
 
 		$this->modules['wishlist_button'] = new \SmartStore\Wishlist\WishlistButton();
 		$this->modules['wishlist_page']   = new \SmartStore\Wishlist\WishlistPageShortcode();
+
+		$this->modules['compare_button'] = new \SmartStore\Compare\CompareButton();
+		$this->modules['compare_page']   = new \SmartStore\Compare\ComparePageShortcode();
 	}
 
 	/**
