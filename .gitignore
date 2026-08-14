@@ -1,0 +1,23 @@
+# Env / secrets
+.env
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+
+# Dependencies
+smartstore/vendor/
+smartstore/node_modules/
+
+# Build artifacts
+smartstore/assets/dist/
+
+# Tests
+.phpunit.result.cache
+smartstore/tests/php/coverage/
+
+# WordPress (not applicable — WP itself runs in container volume, not repo)
