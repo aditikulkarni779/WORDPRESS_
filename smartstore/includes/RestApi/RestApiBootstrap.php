@@ -40,5 +40,6 @@ class RestApiBootstrap {
 		( new CompareController() )->register_routes();
 		( new CartController() )->register_routes();
 		( new AnalyticsController() )->register_routes();
+		( new InventoryController() )->register_routes();
 	}
 }

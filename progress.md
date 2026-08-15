@@ -2,7 +2,7 @@
 
 Live tracker. Updated immediately after every action. Source of truth for current project state — no drift allowed.
 
-## Status: PHASE 11 — Analytics (VERIFIED complete)
+## Status: PHASE 12 — REST API (VERIFIED complete)
 
 ## Regression Check (before Phase 7, run 2026-08-14)
 Ran a consolidated regression pass across Phases 3–6 before starting Phase 7, since Phase 6 modified shared Phase 5 code (`ProductQuery`, `ProductsController`):
@@ -33,7 +33,7 @@ Result: no regressions. Proceeding to Phase 7.
 - [x] PHASE 9 — Inventory management (verified via real authenticated admin session: threshold boundary logic, both view tabs, nonce-protected save)
 - [x] PHASE 10 — Admin dashboard (verified: all 4 tabs against real orders/stock, revenue math confirmed exact, cancelled orders excluded, honest not-tracked placeholders for un-built analytics)
 - [x] PHASE 11 — Analytics (verified: real migration ran on live install, event recording/aggregation correct, guest+auth tracking beacon, retention purge, and full uninstall cleanup all tested against a real DB)
-- [ ] PHASE 12 — REST API
+- [x] PHASE 12 — REST API (audited full surface built across Phases 5-11, filled 3 gaps against spec, verified full route list via WP REST server introspection)
 - [ ] PHASE 13 — Security hardening
 - [ ] PHASE 14 — Testing
 - [ ] PHASE 15 — Performance optimization
@@ -263,7 +263,22 @@ Result: no regressions. Proceeding to Phase 7.
     - **Restored the dev environment afterward** since the uninstall test legitimately wiped real state: re-ran `Activator::activate()` (restored options + recreated the table), restored product 11/12/13's SmartStore metadata to match the documented dev dataset.
     - Final health check: site HTTP 200, product page HTTP 200, `smartstore` still `active`, settings back to documented defaults, no new errors in `docker logs smartstore_wp`.
   - Committed `be9fe80` "Add analytics event tracking (Phase 11)".
-  - PHASE 11 marked complete. Ready to begin PHASE 12 — REST API (mostly already built across Phases 5–11; this phase is primarily an audit/completion pass plus `docs/API.md`).
+  - PHASE 11 marked complete.
+
+- PHASE 12 — REST API:
+  - Audited the full REST surface built incrementally across Phases 5–11 against Module 13's spec'd endpoint list. Found 3 gaps: `GET /products/{id}`, `GET /products/{id}/related`, and `GET /inventory` (Phase 9 only ever got an admin-UI screen, never a REST endpoint) — everything else (`wishlist`, `compare`, `cart`, `analytics`) was already complete.
+  - Added `ProductTransformer::to_detailed_array()` — richer shape (description, SKU, categories, warranty, min order qty) appropriate for a single-product response, kept separate from the lean listing shape (`to_array()`) that still backs the paginated/filtered endpoint and every product-card rendering.
+  - Extended `includes/RestApi/ProductsController.php` with `GET /products/{id}` and `GET /products/{id}/related` (uses `wc_get_related_products()` — WooCommerce's own algorithm, not a custom similarity implementation). Both 404 via a shared `find_published_product()` helper for nonexistent/unpublished IDs.
+  - Created `includes/RestApi/InventoryController.php` — `GET /inventory`, admin-only (`manage_woocommerce`), reuses Phase 9's `InventoryService` directly (same tab-style `view` param pattern as the admin screen) rather than re-implementing the stock queries. Registered in `RestApiBootstrap`.
+  - **Verification run (live stack):**
+    - `GET /products/11` → correct detailed shape including `warranty_period`/`min_order_qty`/`sku`; `GET /products/99999` → correct `404`.
+    - `GET /products/11/related` → correctly returned products 12 and 13 (all three test products share the "Uncategorized" category, so WC's algorithm correctly matched them); nonexistent product ID → correct `404`.
+    - `GET /inventory` unauthenticated → correct `401`; with a real authenticated admin session (nonce extracted from a live admin page, same pattern established in Phase 11) → correct data for both `low_stock` and `out_of_stock` views, matching the counts already verified in Phase 9/10 exactly; invalid `view` value → correct `400 rest_invalid_param`; `per_page=999` → correctly capped to 50.
+    - **Full route-list verification**: queried `rest_get_server()->get_routes('smartstore/v1')` directly rather than guessing — confirmed all 16 registered routes/methods match the spec'd surface (plus the reasonable additions from earlier phases: `GET /cart`, `DELETE /cart/{key}`, `DELETE /wishlist/{id}`, `DELETE /compare/{id}` beyond the minimum spec'd list).
+    - Regression-checked pre-existing endpoints (`GET /products?brand=...`, `GET /cart`) — both still correct after the new routes were added.
+    - Checked `docker logs smartstore_wp` — no new errors; confirmed `smartstore` still `active`.
+  - `docs/API.md` intentionally **not** written this phase — documentation is Phase 16's job; writing it now would mean documenting a surface still subject to the Phase 13 security-hardening pass and Phase 17 final review, risking drift.
+  - PHASE 12 marked complete. Ready to begin PHASE 13 — Security hardening.
 
 ## Test Data Created (dev site, safe to reset/reseed)
 - Product ID 11 "SmartStore Test Widget" — $29.99, SKU WDGT-11, manage_stock=true, stock=3 (low-stock), brand="Acme Corp", warranty="24 months", condition="refurbished", featured_spec="IP68 waterproof", internal_sku_group="GRP-42", min_order_qty=5.
@@ -354,6 +369,7 @@ Result: no regressions. Proceeding to Phase 7.
 - `smartstore/includes/Analytics/ProductViewTracker.php`
 - `smartstore/includes/Analytics/RetentionCron.php`
 - `smartstore/includes/RestApi/AnalyticsController.php`
+- `smartstore/includes/RestApi/InventoryController.php`
 - `smartstore/vendor/` (generated by composer, git-ignored)
 - `docs/` (empty)
 

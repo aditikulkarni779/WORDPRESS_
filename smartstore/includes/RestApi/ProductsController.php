@@ -14,14 +14,14 @@ use SmartStore\ProductMeta\FieldRegistry;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * GET /smartstore/v1/products — public, paginated, filterable product
- * listing. Read-only public catalog data: no authentication required,
- * matching how WooCommerce's own storefront exposes product listings.
+ * GET /smartstore/v1/products, GET /products/{id}, GET /products/{id}/related
+ * — public, read-only catalog data. No authentication required, matching
+ * how WooCommerce's own storefront exposes product listings/pages.
  */
 class ProductsController {
 
 	/**
-	 * Registers the route.
+	 * Registers routes.
 	 *
 	 * @return void
 	 */
@@ -36,6 +36,110 @@ class ProductsController {
 				'args'                => $this->collection_params(),
 			)
 		);
+
+		register_rest_route(
+			RestApiBootstrap::NAMESPACE_NAME,
+			'/products/(?P<id>\d+)',
+			array(
+				'methods'             => \WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'get_item' ),
+				'permission_callback' => '__return_true',
+				'args'                => array(
+					'id' => array(
+						'sanitize_callback' => 'absint',
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			RestApiBootstrap::NAMESPACE_NAME,
+			'/products/(?P<id>\d+)/related',
+			array(
+				'methods'             => \WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'get_related' ),
+				'permission_callback' => '__return_true',
+				'args'                => array(
+					'id'    => array(
+						'sanitize_callback' => 'absint',
+					),
+					'limit' => array(
+						'default'           => 4,
+						'sanitize_callback' => 'absint',
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * Handles GET /products/{id}.
+	 *
+	 * @param \WP_REST_Request $request Request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function get_item( \WP_REST_Request $request ) {
+		$product = $this->find_published_product( (int) $request->get_param( 'id' ) );
+
+		if ( is_wp_error( $product ) ) {
+			return $product;
+		}
+
+		return rest_ensure_response(
+			array(
+				'success' => true,
+				'data'    => ProductTransformer::to_detailed_array( $product ),
+			)
+		);
+	}
+
+	/**
+	 * Handles GET /products/{id}/related — uses WooCommerce's own related
+	 * products algorithm (category/tag overlap, excludes out-of-stock
+	 * when hidden from catalog), not a custom similarity implementation.
+	 *
+	 * @param \WP_REST_Request $request Request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function get_related( \WP_REST_Request $request ) {
+		$product = $this->find_published_product( (int) $request->get_param( 'id' ) );
+
+		if ( is_wp_error( $product ) ) {
+			return $product;
+		}
+
+		$limit       = min( 20, max( 1, (int) $request->get_param( 'limit' ) ) );
+		$related_ids = wc_get_related_products( $product->get_id(), $limit );
+
+		$products = array_filter( array_map( 'wc_get_product', $related_ids ) );
+		$data     = array_map( array( ProductTransformer::class, 'to_array' ), $products );
+
+		return rest_ensure_response(
+			array(
+				'success' => true,
+				'data'    => array( 'products' => array_values( $data ) ),
+			)
+		);
+	}
+
+	/**
+	 * Resolves a product ID to a published WC_Product, or a 404 error.
+	 *
+	 * @param int $product_id Product ID.
+	 * @return \WC_Product|\WP_Error
+	 */
+	private function find_published_product( int $product_id ) {
+		$product = wc_get_product( $product_id );
+
+		if ( ! $product || 'publish' !== $product->get_status() ) {
+			return new \WP_Error(
+				'smartstore_invalid_product',
+				__( 'The requested product does not exist.', 'smartstore' ),
+				array( 'status' => 404 )
+			);
+		}
+
+		return $product;
 	}
 
 	/**

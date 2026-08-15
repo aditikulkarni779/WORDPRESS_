@@ -46,6 +46,31 @@ class ProductTransformer {
 	}
 
 	/**
+	 * Converts a product to a richer response array for the single-product
+	 * detail endpoint (GET /products/{id}) — adds fields the lean listing
+	 * shape deliberately omits (description, SKU, categories, warranty,
+	 * min order qty), appropriate here since only one product is returned
+	 * per request rather than a page of them.
+	 *
+	 * @param \WC_Product $product Product.
+	 * @return array<string, mixed>
+	 */
+	public static function to_detailed_array( \WC_Product $product ): array {
+		$data = self::to_array( $product );
+
+		$terms = get_the_terms( $product->get_id(), 'product_cat' );
+
+		$data['sku']               = $product->get_sku();
+		$data['description']       = wp_kses_post( $product->get_description() );
+		$data['short_description'] = wp_kses_post( $product->get_short_description() );
+		$data['categories']        = is_array( $terms ) ? wp_list_pluck( $terms, 'name' ) : array();
+		$data['warranty_period']   = get_post_meta( $product->get_id(), FieldRegistry::meta_key( 'warranty_period' ), true );
+		$data['min_order_qty']     = get_post_meta( $product->get_id(), FieldRegistry::meta_key( 'min_order_qty' ), true );
+
+		return $data;
+	}
+
+	/**
 	 * Resolves the product's thumbnail URL, falling back to WooCommerce's
 	 * placeholder image.
 	 *
