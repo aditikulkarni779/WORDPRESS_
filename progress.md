@@ -2,7 +2,7 @@
 
 Live tracker. Updated immediately after every action. Source of truth for current project state — no drift allowed.
 
-## Status: PHASE 9 — Inventory management (VERIFIED complete)
+## Status: PHASE 10 — Admin dashboard (VERIFIED complete)
 
 ## Regression Check (before Phase 7, run 2026-08-14)
 Ran a consolidated regression pass across Phases 3–6 before starting Phase 7, since Phase 6 modified shared Phase 5 code (`ProductQuery`, `ProductsController`):
@@ -31,7 +31,7 @@ Result: no regressions. Proceeding to Phase 7.
 - [x] PHASE 7 — Product comparison (verified: cap enforcement, idempotent re-add, cap recovery after remove, draft rejection, per-user isolation, full frontend rendering)
 - [x] PHASE 8 — AJAX cart (verified live via real HTTP + session cookies: add/update/remove/errors all correct; fixed 2 real bugs found during testing)
 - [x] PHASE 9 — Inventory management (verified via real authenticated admin session: threshold boundary logic, both view tabs, nonce-protected save)
-- [ ] PHASE 10 — Admin dashboard
+- [x] PHASE 10 — Admin dashboard (verified: all 4 tabs against real orders/stock, revenue math confirmed exact, cancelled orders excluded, honest not-tracked placeholders for un-built analytics)
 - [ ] PHASE 11 — Analytics
 - [ ] PHASE 12 — REST API
 - [ ] PHASE 13 — Security hardening
@@ -222,7 +222,21 @@ Result: no regressions. Proceeding to Phase 7.
     - Submitted the same form **without** a nonce → correctly rejected (`Security check failed`), and confirmed via `wp option get` that the setting was **not** changed by the rejected request — real CSRF protection, not just a check that exists in code but doesn't run.
     - Reset the threshold back to its default (5) afterward to keep dev state consistent for later phases; checked `docker logs smartstore_wp` — no new errors; confirmed `smartstore` still shows `active`.
   - Committed `71c40c6` "Add inventory monitoring (Phase 9)".
-  - PHASE 9 marked complete. Ready to begin PHASE 10 — Admin dashboard.
+  - PHASE 9 marked complete.
+
+- PHASE 10 — Admin dashboard:
+  - Created `includes/Analytics/SalesAnalytics.php` — first file in a new `Analytics` namespace (Phase 11 will extend it with event-tracking-backed metrics; sales figures don't need that, they're fully derivable from order data that already exists). **Explicit source-of-truth decision (Module 12):** queries `wc_get_orders()` directly with `wc_get_is_paid_statuses()` and sums in PHP, rather than reading WooCommerce Admin's Analytics report tables (`wp_wc_order_stats`) — that feature can be disabled or its population can lag behind real orders, which would make dashboard numbers silently wrong/empty on a fresh install; querying orders directly is always correct. Documented trade-off (less efficient at large order volumes) for `docs/PERFORMANCE.md` later. `top_selling_products()` aggregates real order line items — no new tracking needed for this metric.
+  - Restructured `includes/Admin/AdminMenu.php` — Dashboard is now the top-level landing page (`smartstore-dashboard`), Inventory moved to its own sibling submenu (URL/slug unchanged, so Phase 9's bookmarked/tested `?page=smartstore-inventory` links still work).
+  - Created `includes/Admin/DashboardPage.php` — 4 tabs (Overview/Sales Analytics/Inventory/Product Analytics) via a `tab` query arg (same tab-switch pattern as Inventory's view tabs). Inventory tab reuses Phase 9's `InventoryService` directly — no duplicated stock-counting logic.
+  - Created `templates/admin/dashboard-page.php` (tab shell, native `nav-tab-wrapper` markup) + 4 per-tab partials. **Product Analytics tab is deliberately half-honest-placeholder:** "Top-Selling Products" shows real data (derived from orders); "Most Viewed Products", "Wishlist Frequency", "Comparison Frequency" explicitly state they're not available yet pending Phase 11's event-tracking table, rather than showing fabricated numbers — directly satisfies Module 11's "do not implement fake analytics" requirement.
+  - Added stat-card grid CSS to `assets/css/admin.css`.
+  - **Verification run (live stack) — needed real orders to test meaningfully, none existed yet:**
+    - Created 3 real orders via `wp wc shop_order create`: order 24 (`completed`, 2× product 11 + 3× product 12), order 25 (`processing`, 1× product 11), order 26 (`cancelled`, 5× product 13) — the cancelled order specifically to verify it's excluded from every metric.
+    - Tested `SalesAnalytics` directly: `summary_for_period('all')` → `{order_count: 2, revenue: 119.94, average_order_value: 59.97}` — **manually verified the arithmetic** (order 24 = 2×$29.99 + 3×$9.99 = $89.95; order 25 = 1×$29.99; total = $119.94, exactly matching) — and confirmed the cancelled order contributed nothing. `top_selling_products(5)` → product 11 qty 3 (2+1 combined across two orders), product 12 qty 3, **product 13 correctly absent** (its only order was cancelled).
+    - Fetched all 4 dashboard tabs via the same real authenticated session used for Phase 9: Overview showed `Total Products: 3`, `Orders: 2`, `Revenue: $119.94` — matching the direct-logic test exactly. Sales tab showed the same top-seller data in table form. Product Analytics tab showed real top-sellers plus 3 correctly-worded "not available yet" notices (verified count: 3 occurrences, one per untracked metric).
+    - **Unplanned but valuable validation:** the Inventory tab initially showed product 11 as out-of-stock rather than low-stock — investigated and confirmed this was **not a bug**: WooCommerce automatically decremented product 11's stock by 3 (from the two real orders placed against it) during order processing, correctly flipping it from low-stock (qty 3) to out-of-stock (qty 0) via WC's own stock-sync — end-to-end proof that order placement → automatic stock deduction → inventory dashboard all correctly reflect real, live WooCommerce state rather than duplicated/stale plugin data. Reset product 11's stock back to qty 3 afterward to keep the low-stock demo scenario available for later phases/demos.
+    - Checked `docker logs smartstore_wp` — no new errors; confirmed `smartstore` still `active`.
+  - PHASE 10 marked complete. Ready to begin PHASE 11 — Analytics.
 
 ## Test Data Created (dev site, safe to reset/reseed)
 - Product ID 11 "SmartStore Test Widget" — $29.99, SKU WDGT-11, manage_stock=true, stock=3 (low-stock), brand="Acme Corp", warranty="24 months", condition="refurbished", featured_spec="IP68 waterproof", internal_sku_group="GRP-42", min_order_qty=5.
@@ -230,6 +244,7 @@ Result: no regressions. Proceeding to Phase 7.
 - Product ID 13 "Premium Device" — $199.99, SKU PREM-13, out of stock, brand="Acme Corp", condition="new".
 - Pretty permalinks enabled (`/%postname%/`) — needed for clean REST routing in this dev environment.
 - WP admin login: `admin` / `admin_dev_only` — used for real authenticated HTTP testing (curl + persisted cookie jar via `wp-login.php`), a pattern now established for testing any cookie-authenticated admin screen.
+- Real test orders: #24 (`completed`, 2× product 11 + 3× product 12, $89.95), #25 (`processing`, 1× product 11, $29.99), #26 (`cancelled`, 5× product 13 — deliberately excluded from all metrics). Total real revenue: $119.94.
 
 ## WordPress Dev Site Credentials (LOCAL DOCKER ONLY — not for production)
 - URL: http://localhost:8080
@@ -298,6 +313,13 @@ Result: no regressions. Proceeding to Phase 7.
 - `smartstore/includes/Admin/AdminMenu.php`
 - `smartstore/templates/admin/inventory-page.php`
 - `smartstore/assets/css/admin.css`
+- `smartstore/includes/Analytics/SalesAnalytics.php`
+- `smartstore/includes/Admin/DashboardPage.php`
+- `smartstore/templates/admin/dashboard-page.php`
+- `smartstore/templates/admin/dashboard-tab-overview.php`
+- `smartstore/templates/admin/dashboard-tab-sales.php`
+- `smartstore/templates/admin/dashboard-tab-inventory.php`
+- `smartstore/templates/admin/dashboard-tab-products.php`
 - `smartstore/vendor/` (generated by composer, git-ignored)
 - `docs/` (empty)
 

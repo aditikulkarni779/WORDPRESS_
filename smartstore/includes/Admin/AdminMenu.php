@@ -10,10 +10,9 @@ namespace SmartStore\Admin;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Registers the top-level "SmartStore" admin menu. Pages are added here
- * as later phases build them (Dashboard in Phase 10, Settings in a later
- * phase) — Inventory is the first page since it's the only admin screen
- * this phase builds.
+ * Registers the top-level "SmartStore" admin menu. Dashboard is the
+ * landing page; Inventory is a sibling page. Further pages (e.g.
+ * Settings) are added here as later phases build them.
  */
 class AdminMenu {
 
@@ -54,20 +53,38 @@ class AdminMenu {
 			__( 'SmartStore', 'smartstore' ),
 			__( 'SmartStore', 'smartstore' ),
 			'manage_woocommerce',
-			'smartstore-inventory',
-			array( $this, 'render_inventory_page' ),
+			'smartstore-dashboard',
+			array( $this, 'render_dashboard_page' ),
 			'dashicons-store',
 			56
 		);
 
 		add_submenu_page(
-			'smartstore-inventory',
+			'smartstore-dashboard',
+			__( 'Dashboard', 'smartstore' ),
+			__( 'Dashboard', 'smartstore' ),
+			'manage_woocommerce',
+			'smartstore-dashboard',
+			array( $this, 'render_dashboard_page' )
+		);
+
+		add_submenu_page(
+			'smartstore-dashboard',
 			__( 'Inventory', 'smartstore' ),
 			__( 'Inventory', 'smartstore' ),
 			'manage_woocommerce',
 			'smartstore-inventory',
 			array( $this, 'render_inventory_page' )
 		);
+	}
+
+	/**
+	 * Renders the Dashboard page.
+	 *
+	 * @return void
+	 */
+	public function render_dashboard_page(): void {
+		( new DashboardPage() )->render();
 	}
 
 	/**

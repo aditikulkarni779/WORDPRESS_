@@ -32,3 +32,53 @@
 	background: #fff8e5;
 	color: #9a6700;
 }
+
+.smartstore-dashboard__panel {
+	margin-top: 1.5rem;
+}
+
+.smartstore-stat-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+	gap: 1rem;
+	margin: 0 0 1.5rem;
+}
+
+.smartstore-stat-card {
+	background: #fff;
+	border: 1px solid #ccd0d4;
+	border-radius: 4px;
+	padding: 1rem;
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+}
+
+.smartstore-stat-card__label {
+	font-size: 0.8rem;
+	color: #646970;
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
+}
+
+.smartstore-stat-card__value {
+	font-size: 1.6rem;
+	font-weight: 600;
+}
+
+.smartstore-stat-card__sub {
+	font-size: 0.8rem;
+	color: #646970;
+}
+
+.smartstore-stat-card--warning .smartstore-stat-card__value {
+	color: #9a6700;
+}
+
+.smartstore-stat-card--danger .smartstore-stat-card__value {
+	color: #b32d2e;
+}
+
+.smartstore-not-tracked {
+	font-style: italic;
+}
