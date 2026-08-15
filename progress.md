@@ -236,6 +236,7 @@ Result: no regressions. Proceeding to Phase 7.
     - Fetched all 4 dashboard tabs via the same real authenticated session used for Phase 9: Overview showed `Total Products: 3`, `Orders: 2`, `Revenue: $119.94` — matching the direct-logic test exactly. Sales tab showed the same top-seller data in table form. Product Analytics tab showed real top-sellers plus 3 correctly-worded "not available yet" notices (verified count: 3 occurrences, one per untracked metric).
     - **Unplanned but valuable validation:** the Inventory tab initially showed product 11 as out-of-stock rather than low-stock — investigated and confirmed this was **not a bug**: WooCommerce automatically decremented product 11's stock by 3 (from the two real orders placed against it) during order processing, correctly flipping it from low-stock (qty 3) to out-of-stock (qty 0) via WC's own stock-sync — end-to-end proof that order placement → automatic stock deduction → inventory dashboard all correctly reflect real, live WooCommerce state rather than duplicated/stale plugin data. Reset product 11's stock back to qty 3 afterward to keep the low-stock demo scenario available for later phases/demos.
     - Checked `docker logs smartstore_wp` — no new errors; confirmed `smartstore` still `active`.
+  - Committed `f89409c` "Add admin dashboard (Phase 10)".
   - PHASE 10 marked complete. Ready to begin PHASE 11 — Analytics.
 
 ## Test Data Created (dev site, safe to reset/reseed)
