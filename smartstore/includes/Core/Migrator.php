@@ -46,8 +46,8 @@ class Migrator {
 	 * @return void
 	 */
 	private static function run_migrations( string $from_version ): void {
-		// No migration steps yet — first release, nothing to upgrade from.
-		// Future steps are added here as version-gated blocks, e.g.:
-		// if ( version_compare( $from_version, '1.1.0', '<' ) ) { ... }
+		if ( version_compare( $from_version, '1.1.0', '<' ) ) {
+			\SmartStore\Analytics\SchemaManager::create_events_table();
+		}
 	}
 }

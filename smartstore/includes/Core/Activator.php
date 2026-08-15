@@ -31,6 +31,8 @@ class Activator {
 		add_option( 'smartstore_settings', self::default_settings() );
 
 		Migrator::maybe_migrate();
+
+		\SmartStore\Analytics\RetentionCron::schedule();
 	}
 
 	/**

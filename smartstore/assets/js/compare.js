@@ -37,6 +37,8 @@
 		},
 		limitErrorCode: 'smartstore_compare_limit_reached',
 		onLimitReached: showLimitMessage,
+		trackEventType: 'compare_add',
+		trackUrl: config.trackUrl,
 	} );
 
 	// --- Dedicated compare page ([smartstore_compare]) ---

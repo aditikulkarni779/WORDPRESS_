@@ -7,6 +7,9 @@
 
 namespace SmartStore\Core;
 
+use SmartStore\Analytics\SchemaManager;
+use SmartStore\ProductMeta\FieldRegistry;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -15,15 +18,14 @@ defined( 'ABSPATH' ) || exit;
  *
  * Deletion is opt-in: the `delete_data_on_uninstall` setting defaults to
  * false, so uninstalling SmartStore never silently destroys data. This
- * only ever removes data SmartStore itself owns. It never deletes
- * WordPress users, WooCommerce orders/products, WordPress posts, or any
- * other plugin's data.
+ * only ever removes data SmartStore itself owns:
+ * - Plugin options (`smartstore_*`).
+ * - Product postmeta with the `_smartstore_` prefix (Phase 4).
+ * - Wishlist/compare usermeta (Phase 6/7).
+ * - The analytics events table (Phase 11).
  *
- * Currently owned data is limited to plugin options — no custom tables,
- * postmeta, or usermeta exist yet. This method is extended in later
- * phases as product metadata (postmeta), wishlist (usermeta), and
- * analytics (custom table) are implemented, each adding its own cleanup
- * step here.
+ * It never deletes WordPress users, WooCommerce orders/products,
+ * WordPress posts, or any other plugin's data.
  */
 class Uninstaller {
 
@@ -40,6 +42,9 @@ class Uninstaller {
 		}
 
 		self::delete_options();
+		self::delete_product_meta();
+		self::delete_user_meta();
+		SchemaManager::drop_events_table();
 	}
 
 	/**
@@ -51,5 +56,39 @@ class Uninstaller {
 		delete_option( 'smartstore_version' );
 		delete_option( 'smartstore_db_version' );
 		delete_option( 'smartstore_settings' );
+	}
+
+	/**
+	 * Deletes SmartStore's product postmeta (brand, condition, warranty,
+	 * etc. — all keys share the `_smartstore_` prefix).
+	 *
+	 * @return void
+	 */
+	private static function delete_product_meta(): void {
+		global $wpdb;
+
+		$wpdb->query(
+			$wpdb->prepare(
+				"DELETE FROM {$wpdb->postmeta} WHERE meta_key LIKE %s", // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is $wpdb's own property, not user input; the LIKE pattern is passed through prepare()/esc_like().
+				$wpdb->esc_like( FieldRegistry::META_PREFIX ) . '%'
+			)
+		);
+	}
+
+	/**
+	 * Deletes SmartStore's wishlist/compare usermeta across all users.
+	 *
+	 * @return void
+	 */
+	private static function delete_user_meta(): void {
+		global $wpdb;
+
+		$wpdb->query(
+			$wpdb->prepare(
+				"DELETE FROM {$wpdb->usermeta} WHERE meta_key IN (%s, %s)", // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is $wpdb's own property, not user input.
+				'smartstore_wishlist',
+				'smartstore_compare'
+			)
+		);
 	}
 }

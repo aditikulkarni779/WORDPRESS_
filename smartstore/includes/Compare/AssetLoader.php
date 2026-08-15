@@ -50,6 +50,7 @@ class AssetLoader {
 			array(
 				'restUrl'     => esc_url_raw( rest_url( RestApiBootstrap::NAMESPACE_NAME . '/compare' ) ),
 				'productsUrl' => esc_url_raw( rest_url( RestApiBootstrap::NAMESPACE_NAME . '/products' ) ),
+				'trackUrl'    => esc_url_raw( rest_url( RestApiBootstrap::NAMESPACE_NAME . '/analytics/track' ) ),
 				'nonce'       => wp_create_nonce( 'wp_rest' ),
 				'isLoggedIn'  => is_user_logged_in(),
 				'maxItems'    => $max_items,

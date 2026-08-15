@@ -20,6 +20,8 @@
 		nonce: config.nonce,
 		isLoggedIn: config.isLoggedIn,
 		i18n: config.i18n,
+		trackEventType: 'wishlist_add',
+		trackUrl: config.trackUrl,
 	} );
 
 	// --- Dedicated wishlist page ([smartstore_wishlist]) ---

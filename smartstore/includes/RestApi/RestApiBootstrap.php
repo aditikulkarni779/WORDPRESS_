@@ -39,5 +39,6 @@ class RestApiBootstrap {
 		( new WishlistController() )->register_routes();
 		( new CompareController() )->register_routes();
 		( new CartController() )->register_routes();
+		( new AnalyticsController() )->register_routes();
 	}
 }

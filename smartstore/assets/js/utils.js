@@ -36,10 +36,37 @@ window.SmartStoreUtils = ( function () {
 	 * @param {Function} [options.getMaxItems]    Returns the max allowed items, or falsy for unlimited.
 	 * @param {string}   [options.limitErrorCode] REST error `code` that signals the cap was hit server-side.
 	 * @param {Function} [options.onLimitReached] Called with (max) when an add is blocked by the cap.
+	 * @param {string}   [options.trackEventType] Analytics event type to beacon on a successful add (e.g. 'wishlist_add').
+	 * @param {string}   [options.trackUrl]       Analytics track endpoint URL. Required if trackEventType is set.
 	 * @return {{syncButtonStates: Function, getGuestIds: Function}}
 	 */
 	function createToggleController( options ) {
 		var authIds = null;
+
+		/**
+		 * Fires a fire-and-forget analytics beacon after a successful add.
+		 * Covers both guest and authenticated adds through the same call,
+		 * since it's the only way to capture guest wishlist/compare
+		 * activity at all — those never reach PHP otherwise.
+		 *
+		 * @param {number} productId
+		 */
+		function trackAdd( productId ) {
+			if ( ! options.trackEventType || ! options.trackUrl ) {
+				return;
+			}
+
+			fetch( options.trackUrl, {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					'X-WP-Nonce': options.nonce || '',
+				},
+				body: JSON.stringify( { event_type: options.trackEventType, object_id: productId } ),
+			} ).catch( function () {
+				// A failed analytics beacon must never surface as a user-facing error.
+			} );
+		}
 
 		function getGuestIds() {
 			try {
@@ -84,6 +111,7 @@ window.SmartStoreUtils = ( function () {
 				ids.push( productId );
 				setGuestIds( ids );
 				updateButtonState( button, true );
+				trackAdd( productId );
 			} else {
 				ids.splice( index, 1 );
 				setGuestIds( ids );
@@ -131,6 +159,10 @@ window.SmartStoreUtils = ( function () {
 					}
 
 					updateButtonState( button, ! isRemoving );
+
+					if ( ! isRemoving ) {
+						trackAdd( productId );
+					}
 				} )
 				.catch( function () {
 					updateButtonState( button, isRemoving ); // Revert optimistic-looking state on failure.

@@ -7,6 +7,7 @@
 
 namespace SmartStore\Admin;
 
+use SmartStore\Analytics\EventTracker;
 use SmartStore\Analytics\SalesAnalytics;
 use SmartStore\Inventory\InventoryService;
 
@@ -76,8 +77,13 @@ class DashboardPage {
 				);
 
 			case 'products':
+				$tracker = new EventTracker();
+
 				return array(
-					'top_selling' => $sales->top_selling_products( 5 ),
+					'top_selling'     => $sales->top_selling_products( 5 ),
+					'most_viewed'     => $tracker->top_by_event( EventTracker::TYPE_PRODUCT_VIEW, 5 ),
+					'most_wishlisted' => $tracker->top_by_event( EventTracker::TYPE_WISHLIST_ADD, 5 ),
+					'most_compared'   => $tracker->top_by_event( EventTracker::TYPE_COMPARE_ADD, 5 ),
 				);
 
 			default:

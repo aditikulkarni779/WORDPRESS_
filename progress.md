@@ -2,7 +2,7 @@
 
 Live tracker. Updated immediately after every action. Source of truth for current project state — no drift allowed.
 
-## Status: PHASE 10 — Admin dashboard (VERIFIED complete)
+## Status: PHASE 11 — Analytics (VERIFIED complete)
 
 ## Regression Check (before Phase 7, run 2026-08-14)
 Ran a consolidated regression pass across Phases 3–6 before starting Phase 7, since Phase 6 modified shared Phase 5 code (`ProductQuery`, `ProductsController`):
@@ -32,7 +32,7 @@ Result: no regressions. Proceeding to Phase 7.
 - [x] PHASE 8 — AJAX cart (verified live via real HTTP + session cookies: add/update/remove/errors all correct; fixed 2 real bugs found during testing)
 - [x] PHASE 9 — Inventory management (verified via real authenticated admin session: threshold boundary logic, both view tabs, nonce-protected save)
 - [x] PHASE 10 — Admin dashboard (verified: all 4 tabs against real orders/stock, revenue math confirmed exact, cancelled orders excluded, honest not-tracked placeholders for un-built analytics)
-- [ ] PHASE 11 — Analytics
+- [x] PHASE 11 — Analytics (verified: real migration ran on live install, event recording/aggregation correct, guest+auth tracking beacon, retention purge, and full uninstall cleanup all tested against a real DB)
 - [ ] PHASE 12 — REST API
 - [ ] PHASE 13 — Security hardening
 - [ ] PHASE 14 — Testing
@@ -237,7 +237,32 @@ Result: no regressions. Proceeding to Phase 7.
     - **Unplanned but valuable validation:** the Inventory tab initially showed product 11 as out-of-stock rather than low-stock — investigated and confirmed this was **not a bug**: WooCommerce automatically decremented product 11's stock by 3 (from the two real orders placed against it) during order processing, correctly flipping it from low-stock (qty 3) to out-of-stock (qty 0) via WC's own stock-sync — end-to-end proof that order placement → automatic stock deduction → inventory dashboard all correctly reflect real, live WooCommerce state rather than duplicated/stale plugin data. Reset product 11's stock back to qty 3 afterward to keep the low-stock demo scenario available for later phases/demos.
     - Checked `docker logs smartstore_wp` — no new errors; confirmed `smartstore` still `active`.
   - Committed `f89409c` "Add admin dashboard (Phase 10)".
-  - PHASE 10 marked complete. Ready to begin PHASE 11 — Analytics.
+  - PHASE 10 marked complete.
+
+- PHASE 11 — Analytics:
+  - Created `includes/Analytics/SchemaManager.php` — creates the `wp_smartstore_analytics_events` custom table via `dbDelta()`. This is the custom table decided on and justified back in Phase 0: no WP/WC data structure exists for "product view count" or "wishlist/compare add frequency", unlike every other feature in this plugin (which all deliberately avoided a custom table because existing APIs already covered the need). Schema: `id` (PK), `event_type` + `object_id` composite index (supports the "top N by count" aggregate queries every metric runs), `created_at` index (supports retention deletes), nullable `user_id` (populated only for logged-in users) and an unused-for-now `session_hash` column (documented reserved-for-future-use, not populated — see below).
+  - Bumped `SMARTSTORE_DB_VERSION` to `1.1.0` and wired the table creation into `Migrator::run_migrations()` — the dispatcher built (but empty) in Phase 3 finally doing real work.
+  - Created `includes/Analytics/EventTracker.php` — `record()`/`top_by_event()`/`total_count()`. **Explicit privacy decision:** guest events store zero identifying information (no IP, no session correlation) — `user_id` is only set for logged-in users, and `session_hash` is deliberately left unpopulated, because every metric this table feeds (most-viewed, wishlist frequency, comparison frequency) only needs an aggregate count per product, never "did this specific visitor do X" — so there's nothing to gain from correlating guest events to a session, only privacy cost.
+  - Created `includes/Analytics/ProductViewTracker.php` — hooks `template_redirect`, records a view on every single-product page load. Server-side (not a JS beacon) specifically because it works identically for every visitor without depending on JS, and unlike wishlist/compare there's no guest-vs-authenticated gap to bridge — everyone who loads the page is server-trackable.
+  - **Wishlist/compare-add tracking uses a different mechanism, deliberately:** extended `assets/js/utils.js`'s shared `createToggleController` with a `trackEventType`/`trackUrl` option that fires a fire-and-forget analytics beacon after a successful add — for **both** the guest (localStorage) and authenticated (REST) code paths. This was chosen over a PHP-side action hook fired from `WishlistRepository`/`CompareRepository::add()` specifically because a server-side hook would only ever capture authenticated adds — guest wishlist/compare activity never reaches PHP at all (Phase 6/7 decision), so a server hook would silently exclude what's likely the majority of real-world activity (browsing before creating an account). The client beacon captures both uniformly through the same code path.
+  - Created `includes/RestApi/AnalyticsController.php` — `POST /analytics/track` (public, nonce-verified — same manual-nonce rationale as `CartController`, whitelisted to `wishlist_add`/`compare_add` only so it can't become an arbitrary logging sink, validates the product is real/published before recording), `GET /analytics/summary` and `GET /analytics/products` (admin-only, `manage_woocommerce`). Registered in `RestApiBootstrap`.
+  - Wired the beacon through: `Wishlist\AssetLoader`/`Compare\AssetLoader` now localize `trackUrl`; `wishlist.js`/`compare.js` pass `trackEventType: 'wishlist_add'`/`'compare_add'` into the shared controller.
+  - Created `includes/Analytics/RetentionCron.php` — daily WP-Cron event purging rows older than `analytics_retention_days` (existing setting from Phase 3, default 90). Scheduled in `Activator::activate()`, unscheduled in `Deactivator::deactivate()` — the first real work `Deactivator` has ever had (it was a documented no-op through Phases 3–10).
+  - **Extended `includes/Core/Uninstaller.php`** — fixed a real, previously-undetected gap: its doc comment claimed "no custom tables, postmeta, or usermeta exist yet" even though Phase 4 (product postmeta), Phase 6 (wishlist usermeta), and Phase 7 (compare usermeta) had all added real owned data that was never wired into cleanup. Added `delete_product_meta()` (all `_smartstore_%` postmeta), `delete_user_meta()` (`smartstore_wishlist`/`smartstore_compare`), and `SchemaManager::drop_events_table()` — all still gated behind the same opt-in `delete_data_on_uninstall` check as before.
+  - **Replaced Phase 10's honest "not available yet" placeholders with real data** now that tracking exists — `DashboardPage::data_for_tab('products')` now calls `EventTracker`, and the template renders actual most-viewed/wishlist-frequency/comparison-frequency tables (falling back to an honest "no activity recorded yet" message when a metric genuinely has zero events — not fabricating a number, just no longer claiming the *capability* doesn't exist).
+  - **Verification run (live stack) — this phase touched schema migration, cron, and uninstall for the first time with real content, so testing went deeper than usual:**
+    - Boot check confirmed the migration ran: `wp option get smartstore_db_version` → `1.1.0`; queried the live table via `$wpdb` (not the WP-CLI `db query` command, which hit an unrelated MariaDB client auth-plugin issue in this container image) — confirmed exact schema: `id` (PRI), `event_type`+`object_id` composite index, `created_at` index, nullable `user_id`/`session_hash`.
+    - `EventTracker::record()` — invalid event type correctly rejected (`false`); valid records succeeded; `top_by_event()` correctly aggregated and ordered by count (2 wishlist-adds for product 11 outranking 1 for product 12); `total_count()` correct.
+    - **Real end-to-end product-view tracking**: cleared test data, fetched the live product pages via `curl` (2× Widget, 1× Gadget) — `top_by_event(TYPE_PRODUCT_VIEW)` showed exactly `{11: 2, 12: 1}`, confirming `template_redirect` tracking works against genuine HTTP requests, not just direct PHP calls.
+    - Tested `POST /analytics/track` via real HTTP: valid guest beacon → recorded successfully; `event_type: product_view` → correctly rejected (`rest_invalid_param` — this endpoint only accepts client-beacon types); arbitrary/hacked `event_type` → correctly rejected; nonexistent product ID → correctly `404`; missing nonce → correctly `403`.
+    - Tested `GET /analytics/summary`/`/analytics/products` — unauthenticated → `401`; **found and resolved a testing gap, not a product bug**: an authenticated `curl` request using a real logged-in admin cookie session but no `X-WP-Nonce` header was also rejected `401` — investigated and confirmed this is correct, standard WordPress REST behavior (cookie-authenticated requests require a nonce on *every* call, including `GET`, not just writes); extracted a genuine session-matched nonce from a real admin page (`wpApiSettings.nonce`) and re-tested — both endpoints returned correct data matching the direct-logic tests exactly. Confirmed via code review that the plugin's actual JS clients (`wishlist.js`, `compare.js`, `cart.js`) already send `X-WP-Nonce` on every fetch call including GETs, so this was purely an artifact of an incomplete ad-hoc `curl` command, not a real gap in the shipped code.
+    - Confirmed the Dashboard's Product Analytics tab now renders real tables (0 "Not available yet" placeholders remaining, verified by count) matching the REST API's data exactly.
+    - **Cron**: initially found no `smartstore_purge_old_analytics_events` cron scheduled — root-caused correctly (not a bug): `Activator::activate()` only runs on an actual WP activation event, and this dev site's plugin was already active before this code existed. Performed a real deactivate → reactivate cycle (`wp plugin deactivate`/`activate`) — cron then appeared correctly scheduled (`daily`). Deactivated again to confirm the cron is correctly **removed** (empty `wp cron event list` for smartstore) — real proof `Deactivator` does what it now claims, not just code that looks right. Reactivated to restore normal state.
+    - Tested `RetentionCron::purge()` directly: inserted one event 100 days old and one current, ran `purge()` with the default 90-day retention → correctly deleted only the old one (1 remaining).
+    - **Tested the extended `Uninstaller` against real data** — set real product postmeta, usermeta, and confirmed the events table existed; ran `Uninstaller::uninstall()` with the default `delete_data_on_uninstall: false` → **all data correctly preserved** (postmeta, usermeta, and table all untouched); flipped the setting to `true` and ran it again → **all four data categories correctly deleted** (product postmeta count → 0, usermeta count → 0, table dropped, options gone) — real proof the Module 4 uninstall cleanup actually works end-to-end for every category of data this plugin now owns, not just options as it did through Phase 3.
+    - **Restored the dev environment afterward** since the uninstall test legitimately wiped real state: re-ran `Activator::activate()` (restored options + recreated the table), restored product 11/12/13's SmartStore metadata to match the documented dev dataset.
+    - Final health check: site HTTP 200, product page HTTP 200, `smartstore` still `active`, settings back to documented defaults, no new errors in `docker logs smartstore_wp`.
+  - PHASE 11 marked complete. Ready to begin PHASE 12 — REST API (mostly already built across Phases 5–11; this phase is primarily an audit/completion pass plus `docs/API.md`).
 
 ## Test Data Created (dev site, safe to reset/reseed)
 - Product ID 11 "SmartStore Test Widget" — $29.99, SKU WDGT-11, manage_stock=true, stock=3 (low-stock), brand="Acme Corp", warranty="24 months", condition="refurbished", featured_spec="IP68 waterproof", internal_sku_group="GRP-42", min_order_qty=5.
@@ -246,6 +271,8 @@ Result: no regressions. Proceeding to Phase 7.
 - Pretty permalinks enabled (`/%postname%/`) — needed for clean REST routing in this dev environment.
 - WP admin login: `admin` / `admin_dev_only` — used for real authenticated HTTP testing (curl + persisted cookie jar via `wp-login.php`), a pattern now established for testing any cookie-authenticated admin screen.
 - Real test orders: #24 (`completed`, 2× product 11 + 3× product 12, $89.95), #25 (`processing`, 1× product 11, $29.99), #26 (`cancelled`, 5× product 13 — deliberately excluded from all metrics). Total real revenue: $119.94.
+- `wp_smartstore_analytics_events` table exists (schema v1.1.0), currently empty (test data cleared after Phase 11 verification). Retention cron scheduled (`smartstore_purge_old_analytics_events`, daily).
+- `admin_dev_only`-authenticated session testing now uses a real per-session `wp_rest` nonce extracted from `wpApiSettings.nonce` on any rendered admin page (e.g. `/wp-admin/post.php?post=11&action=edit`) — required for any authenticated REST GET, not just writes.
 
 ## WordPress Dev Site Credentials (LOCAL DOCKER ONLY — not for production)
 - URL: http://localhost:8080
@@ -321,6 +348,11 @@ Result: no regressions. Proceeding to Phase 7.
 - `smartstore/templates/admin/dashboard-tab-sales.php`
 - `smartstore/templates/admin/dashboard-tab-inventory.php`
 - `smartstore/templates/admin/dashboard-tab-products.php`
+- `smartstore/includes/Analytics/SchemaManager.php`
+- `smartstore/includes/Analytics/EventTracker.php`
+- `smartstore/includes/Analytics/ProductViewTracker.php`
+- `smartstore/includes/Analytics/RetentionCron.php`
+- `smartstore/includes/RestApi/AnalyticsController.php`
 - `smartstore/vendor/` (generated by composer, git-ignored)
 - `docs/` (empty)
 

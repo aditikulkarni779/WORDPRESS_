@@ -109,6 +109,9 @@ class Plugin {
 		$this->modules['cart_assets'] = new \SmartStore\Cart\CartAssets();
 		$this->modules['mini_cart']   = new \SmartStore\Cart\MiniCartShortcode();
 
+		$this->modules['product_view_tracker'] = new \SmartStore\Analytics\ProductViewTracker();
+		$this->modules['analytics_retention']  = new \SmartStore\Analytics\RetentionCron();
+
 		if ( is_admin() ) {
 			$this->modules['admin_menu'] = new \SmartStore\Admin\AdminMenu();
 		}
