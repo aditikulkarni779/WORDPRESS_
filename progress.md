@@ -221,6 +221,7 @@ Result: no regressions. Proceeding to Phase 7.
     - Submitted the threshold form with a real nonce (extracted from the rendered page) → `Low-stock threshold updated`, form re-rendered showing the new value, confirmed via `wp option get` that `smartstore_settings.low_stock_threshold` was actually persisted.
     - Submitted the same form **without** a nonce → correctly rejected (`Security check failed`), and confirmed via `wp option get` that the setting was **not** changed by the rejected request — real CSRF protection, not just a check that exists in code but doesn't run.
     - Reset the threshold back to its default (5) afterward to keep dev state consistent for later phases; checked `docker logs smartstore_wp` — no new errors; confirmed `smartstore` still shows `active`.
+  - Committed `71c40c6` "Add inventory monitoring (Phase 9)".
   - PHASE 9 marked complete. Ready to begin PHASE 10 — Admin dashboard.
 
 ## Test Data Created (dev site, safe to reset/reseed)
