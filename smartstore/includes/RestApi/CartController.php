@@ -25,6 +25,8 @@ defined( 'ABSPATH' ) || exit;
  */
 class CartController {
 
+	use NonceGuardTrait;
+
 	/**
 	 * Cart service.
 	 *
@@ -76,7 +78,8 @@ class CartController {
 						'sanitize_callback' => 'absint',
 					),
 					'variation'    => array(
-						'default' => array(),
+						'default'           => array(),
+						'sanitize_callback' => array( $this, 'sanitize_variation' ),
 					),
 				),
 			)
@@ -119,24 +122,33 @@ class CartController {
 	}
 
 	/**
-	 * Permission callback for write routes: verifies the wp_rest nonce
-	 * regardless of login state.
+	 * Sanitizes the variation attributes map to a flat string => string
+	 * array. WooCommerce's own add_to_cart() validates the *values*
+	 * against the product's real variation attributes (rejecting bogus
+	 * combinations via its own notice system, already handled by
+	 * CartService), but without this the raw client-supplied structure —
+	 * potentially nested arrays or non-string values — would reach that
+	 * code unchanged, which is unnecessary surface for a REST param.
 	 *
-	 * @param \WP_REST_Request $request Request.
-	 * @return true|\WP_Error
+	 * @param mixed $value Raw 'variation' param value.
+	 * @return array<string, string>
 	 */
-	public function check_nonce( \WP_REST_Request $request ) {
-		$nonce = $request->get_header( 'X-WP-Nonce' );
-
-		if ( ! $nonce || ! wp_verify_nonce( $nonce, 'wp_rest' ) ) {
-			return new \WP_Error(
-				'smartstore_invalid_nonce',
-				__( 'Security check failed. Please refresh the page and try again.', 'smartstore' ),
-				array( 'status' => 403 )
-			);
+	public function sanitize_variation( $value ): array {
+		if ( ! is_array( $value ) ) {
+			return array();
 		}
 
-		return true;
+		$sanitized = array();
+
+		foreach ( $value as $key => $attribute_value ) {
+			if ( ! is_string( $key ) || is_array( $attribute_value ) ) {
+				continue;
+			}
+
+			$sanitized[ sanitize_key( $key ) ] = sanitize_text_field( (string) $attribute_value );
+		}
+
+		return $sanitized;
 	}
 
 	/**

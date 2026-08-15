@@ -23,6 +23,8 @@ defined( 'ABSPATH' ) || exit;
  */
 class AnalyticsController {
 
+	use NonceGuardTrait;
+
 	/**
 	 * Registers routes.
 	 *
@@ -77,29 +79,6 @@ class AnalyticsController {
 				'permission_callback' => array( $this, 'check_admin' ),
 			)
 		);
-	}
-
-	/**
-	 * Permission callback for the public tracking route: verifies the
-	 * wp_rest nonce regardless of login state (same rationale as
-	 * CartController — guests need to be able to call this, but it must
-	 * still not be forgeable from an arbitrary third-party page).
-	 *
-	 * @param \WP_REST_Request $request Request.
-	 * @return true|\WP_Error
-	 */
-	public function check_nonce( \WP_REST_Request $request ) {
-		$nonce = $request->get_header( 'X-WP-Nonce' );
-
-		if ( ! $nonce || ! wp_verify_nonce( $nonce, 'wp_rest' ) ) {
-			return new \WP_Error(
-				'smartstore_invalid_nonce',
-				__( 'Security check failed. Please refresh the page and try again.', 'smartstore' ),
-				array( 'status' => 403 )
-			);
-		}
-
-		return true;
 	}
 
 	/**

@@ -2,7 +2,7 @@
 
 Live tracker. Updated immediately after every action. Source of truth for current project state — no drift allowed.
 
-## Status: PHASE 12 — REST API (VERIFIED complete)
+## Status: PHASE 13 — Security hardening (VERIFIED complete)
 
 ## Regression Check (before Phase 7, run 2026-08-14)
 Ran a consolidated regression pass across Phases 3–6 before starting Phase 7, since Phase 6 modified shared Phase 5 code (`ProductQuery`, `ProductsController`):
@@ -34,7 +34,7 @@ Result: no regressions. Proceeding to Phase 7.
 - [x] PHASE 10 — Admin dashboard (verified: all 4 tabs against real orders/stock, revenue math confirmed exact, cancelled orders excluded, honest not-tracked placeholders for un-built analytics)
 - [x] PHASE 11 — Analytics (verified: real migration ran on live install, event recording/aggregation correct, guest+auth tracking beacon, retention purge, and full uninstall cleanup all tested against a real DB)
 - [x] PHASE 12 — REST API (audited full surface built across Phases 5-11, filled 3 gaps against spec, verified full route list via WP REST server introspection)
-- [ ] PHASE 13 — Security hardening
+- [x] PHASE 13 — Security hardening (full-codebase manual audit against Module 34 checklist; 1 real gap found+fixed, 1 duplication risk extracted; docs/SECURITY.md written)
 - [ ] PHASE 14 — Testing
 - [ ] PHASE 15 — Performance optimization
 - [ ] PHASE 16 — Documentation
@@ -279,7 +279,24 @@ Result: no regressions. Proceeding to Phase 7.
     - Checked `docker logs smartstore_wp` — no new errors; confirmed `smartstore` still `active`.
   - `docs/API.md` intentionally **not** written this phase — documentation is Phase 16's job; writing it now would mean documenting a surface still subject to the Phase 13 security-hardening pass and Phase 17 final review, risking drift.
   - Committed `57164cc` "Complete REST API surface (Phase 12)".
-  - PHASE 12 marked complete. Ready to begin PHASE 13 — Security hardening.
+  - PHASE 12 marked complete.
+
+- PHASE 13 — Security hardening:
+  - Performed a manual, systematic audit of the **entire codebase** (not a diff review — every file, since this was the first dedicated security pass after 12 phases of incremental work) against Module 34's checklist, using targeted greps per risk category followed by manual read-through of every match:
+    - `$_POST`/`$_GET`/`$_REQUEST` usage — all correctly nonce-gated where mutating, sanitized+whitelisted where read-only (tab/view switches).
+    - Every direct `$wpdb` query — all use `->prepare()` for values; table-name interpolation only ever from `$wpdb`'s own properties or this plugin's constant-derived table name, never user input.
+    - Every `register_rest_route()` call (grepped all `permission_callback` occurrences) — all 16 routes declare one explicitly, none silently defaulted to public.
+    - Every `printf`/`sprintf` and template output — all dynamic values escaped (`esc_html`/`esc_attr`/`esc_url`), no bare `echo $variable` found anywhere.
+    - Every JS `innerHTML` assignment — traced each one; all route through `SmartStoreUtils.escapeHtml()` except `price_html` (trusted: WC's own server-generated markup, not user input).
+    - Every `current_user_can()` call — consistent `manage_woocommerce` for admin actions, `edit_product` scoped to the specific product ID (not blanket `edit_posts`) for metadata saves.
+    - Grepped for hardcoded credentials, dangerous PHP functions (`eval`/`extract`/`unserialize`/`create_function`), unsafe file operations, redirects, debug output functions (`var_dump`/`print_r`/`getMessage()`) — all clean, zero matches.
+    - Confirmed every PHP file has an `ABSPATH` guard except `uninstall.php`, which correctly uses `WP_UNINSTALL_PLUGIN` instead (verified this is the WordPress-documented correct guard for that file, not a gap).
+    - Confirmed `internal_sku_group` (the one field explicitly meant to never reach customers) still doesn't leak anywhere, including through Phase 12's new `ProductTransformer::to_detailed_array()` — grepped for the field name across all of `includes/`, found only in its own definition and the doc comment explaining its exclusion.
+  - **Found and fixed one real gap:** `POST /cart/add`'s `variation` REST param had no `sanitize_callback` — raw client JSON flowed straight into `WC()->cart->add_to_cart()`. Not independently exploitable (WooCommerce's own internal variation-matching rejects bogus combinations, already surfaced correctly via `CartService`'s existing notice-reading fallback from Phase 8), but unnecessary unsanitized surface. Added `CartController::sanitize_variation()` — flattens to a `string => string` map, drops non-string keys/nested arrays. **Verified**: POST'd a payload with a nested array and an HTML-tag key (`"<script>": "xss"`) — silently stripped before reaching WooCommerce, request still succeeded cleanly.
+  - **Extracted `includes/RestApi/NonceGuardTrait.php`** — `CartController` and `AnalyticsController` had independently duplicated the identical manual nonce-check logic (both need it because their write routes accept guests, where WP core's automatic cookie-auth nonce check doesn't apply). Two copies of security-relevant logic is a real latent risk — one could silently diverge from the other on a future edit. Left `WishlistController`/`CompareController`'s one-line `is_user_logged_in()` checks alone — trivial wrappers around a single core function, correctness obvious at the call site, not worth the same treatment.
+  - **Verification run (live stack):** re-tested cart add with a valid nonce (still works), without a nonce (still correctly `403`, confirming the trait refactor preserved behavior), the analytics beacon with a nonce (still works), and the malicious-variation payload described above. Checked `docker logs smartstore_wp` — no new errors; confirmed `smartstore` still `active`.
+  - Created `docs/SECURITY.md` — the review write-up required by Module 34, documenting the audit methodology, both findings (with fixes and verification), and a full list of categories checked-and-found-clean. Also documents two **accepted, deliberate** limitations rather than treating them as unaddressed gaps: no rate limiting anywhere (WP core has no built-in primitive; realistic abuse case is noisy data, not compromise — building one is a real scope expansion, not "hardening" an existing weakness), and guest wishlist/compare/analytics state being client-controlled (an explicit Phase 0/6/7 trade-off, worst case is inflated counts on real products, not unauthorized access).
+  - PHASE 13 marked complete. Ready to begin PHASE 14 — Testing.
 
 ## Test Data Created (dev site, safe to reset/reseed)
 - Product ID 11 "SmartStore Test Widget" — $29.99, SKU WDGT-11, manage_stock=true, stock=3 (low-stock), brand="Acme Corp", warranty="24 months", condition="refurbished", featured_spec="IP68 waterproof", internal_sku_group="GRP-42", min_order_qty=5.
@@ -371,6 +388,8 @@ Result: no regressions. Proceeding to Phase 7.
 - `smartstore/includes/Analytics/RetentionCron.php`
 - `smartstore/includes/RestApi/AnalyticsController.php`
 - `smartstore/includes/RestApi/InventoryController.php`
+- `smartstore/includes/RestApi/NonceGuardTrait.php`
+- `docs/SECURITY.md`
 - `smartstore/vendor/` (generated by composer, git-ignored)
 - `docs/` (empty)
 
