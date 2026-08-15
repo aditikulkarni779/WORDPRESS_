@@ -1,0 +1,34 @@
+.smartstore-threshold-form {
+	margin: 1rem 0 1.5rem;
+	padding: 1rem;
+	background: #fff;
+	border: 1px solid #ccd0d4;
+	max-width: 640px;
+}
+
+.smartstore-threshold-form .description {
+	margin-top: 0.5rem;
+}
+
+.smartstore-status-badge {
+	display: inline-block;
+	padding: 0.15rem 0.5rem;
+	border-radius: 3px;
+	font-size: 0.8rem;
+	font-weight: 600;
+}
+
+.smartstore-status-badge--instock {
+	background: #edfaef;
+	color: #1a7f37;
+}
+
+.smartstore-status-badge--outofstock {
+	background: #fbeaea;
+	color: #b32d2e;
+}
+
+.smartstore-status-badge--onbackorder {
+	background: #fff8e5;
+	color: #9a6700;
+}

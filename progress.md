@@ -2,7 +2,7 @@
 
 Live tracker. Updated immediately after every action. Source of truth for current project state — no drift allowed.
 
-## Status: PHASE 8 — AJAX cart (VERIFIED complete)
+## Status: PHASE 9 — Inventory management (VERIFIED complete)
 
 ## Regression Check (before Phase 7, run 2026-08-14)
 Ran a consolidated regression pass across Phases 3–6 before starting Phase 7, since Phase 6 modified shared Phase 5 code (`ProductQuery`, `ProductsController`):
@@ -30,7 +30,7 @@ Result: no regressions. Proceeding to Phase 7.
 - [x] PHASE 6 — Wishlist (verified: auth add/dedupe/remove/isolation + draft-product rejection + guest client-side + frontend rendering all tested live)
 - [x] PHASE 7 — Product comparison (verified: cap enforcement, idempotent re-add, cap recovery after remove, draft rejection, per-user isolation, full frontend rendering)
 - [x] PHASE 8 — AJAX cart (verified live via real HTTP + session cookies: add/update/remove/errors all correct; fixed 2 real bugs found during testing)
-- [ ] PHASE 9 — Inventory management
+- [x] PHASE 9 — Inventory management (verified via real authenticated admin session: threshold boundary logic, both view tabs, nonce-protected save)
 - [ ] PHASE 10 — Admin dashboard
 - [ ] PHASE 11 — Analytics
 - [ ] PHASE 12 — REST API
@@ -204,13 +204,31 @@ Result: no regressions. Proceeding to Phase 7.
     - Created a temporary page with `[smartstore_cart]` — confirmed the widget markup (toggle, count, subtotal, collapsible panel) renders. Deleted afterward.
     - `wp plugin list` still shows `smartstore: active`; checked recent `docker logs smartstore_wp` — no new fatals.
   - Committed `d15edc3` "Add AJAX cart (Phase 8)".
-  - PHASE 8 marked complete. Ready to begin PHASE 9 — Inventory management.
+  - PHASE 8 marked complete.
+
+- PHASE 9 — Inventory management:
+  - Created `includes/Inventory/InventoryService.php` — pure read queries against `wc_get_products()`; no duplicate inventory state stored anywhere. Low-stock is `0 < stock <= threshold` (a product truly at 0 should already be `outofstock` via WC's own sync, so it's excluded from "low stock" to avoid double-counting), built via the same `woocommerce_get_wp_query_args` filter-injection technique used in Phase 5's `ProductQuery` and Phase 7's compare hydration — necessary again because `wc_get_products()` still silently drops a raw `meta_query` key.
+  - Created `includes/Admin/InventoryListTable.php` extending core `\WP_List_Table` — deliberately **not** the AJAX/REST pattern used on the storefront: this is a read-only wp-admin monitoring screen, where WordPress's native list-table UI (consistent styling, built-in pagination, the same pattern core's own Posts/Products screens use) is the right tool, matching Module 18's "WordPress-native first" guidance. One table with tab-style "Low Stock"/"Out of Stock" views (via a `view` query arg) rather than two separate `WP_List_Table` instances, which would otherwise collide over the shared `paged` query var.
+  - Created `includes/Admin/InventoryPage.php` — handles the threshold-save form (nonce + `current_user_can('manage_woocommerce')` checked before writing) and renders the table.
+  - Created `includes/Admin/AdminMenu.php` — registers the top-level "SmartStore" admin menu (capability `manage_woocommerce`), with Inventory as its first page. Later phases (10: Dashboard, later: Settings) add sibling pages here — not built ahead of when they're needed.
+  - Created `templates/admin/inventory-page.php`, `assets/css/admin.css` (status badges, threshold form styling — enqueued only on SmartStore admin screens via a `$hook_suffix` check).
+  - Wired `AdminMenu` into `Plugin::load_modules()`, gated behind `is_admin()` (no reason to instantiate admin-only classes on frontend requests).
+  - **Verification run (live stack) — used a real authenticated HTTP session (logged in via an actual POST to `wp-login.php` with a persisted cookie jar, not `wp_set_current_user` inside `wp eval`), since this is the first genuinely admin-only, cookie-authenticated screen built so far and deserves the same realism as the cart's session testing:**
+    - Set real stock data on the 3 existing test products: product 11 → `manage_stock=true, stock=3` (should be low-stock at threshold 5), product 12 → `manage_stock=true, stock=50` (should appear in neither view), product 13 → already `outofstock` from earlier testing (kept as-is), added SKUs to 11/13.
+    - Tested `InventoryService` logic directly first: `low_stock_products(5)` → correctly 1 result (product 11 only); `out_of_stock_products()` → correctly 1 result (product 13); `counts(5)` → `{low_stock: 1, out_of_stock: 1}`; **boundary check** — `low_stock_products(2)` (threshold below product 11's qty of 3) → correctly 0 results, confirming the `<=` comparison isn't off-by-one.
+    - Logged into `/wp-admin` via a real `wp-login.php` POST, then fetched `/wp-admin/admin.php?page=smartstore-inventory` → HTTP 200, confirmed "SmartStore Test Widget" listed with the green in-stock badge under the default Low Stock view, threshold form present.
+    - Fetched the same page with `?view=out_of_stock` → confirmed "Premium Device" listed with the red badge, and confirmed the Widget is correctly **absent** from this view (tab switching isolates the datasets correctly).
+    - Submitted the threshold form with a real nonce (extracted from the rendered page) → `Low-stock threshold updated`, form re-rendered showing the new value, confirmed via `wp option get` that `smartstore_settings.low_stock_threshold` was actually persisted.
+    - Submitted the same form **without** a nonce → correctly rejected (`Security check failed`), and confirmed via `wp option get` that the setting was **not** changed by the rejected request — real CSRF protection, not just a check that exists in code but doesn't run.
+    - Reset the threshold back to its default (5) afterward to keep dev state consistent for later phases; checked `docker logs smartstore_wp` — no new errors; confirmed `smartstore` still shows `active`.
+  - PHASE 9 marked complete. Ready to begin PHASE 10 — Admin dashboard.
 
 ## Test Data Created (dev site, safe to reset/reseed)
-- Product ID 11 "SmartStore Test Widget" — $29.99, in stock, brand="Acme Corp", warranty="24 months", condition="refurbished", featured_spec="IP68 waterproof", internal_sku_group="GRP-42", min_order_qty=5.
-- Product ID 12 "Budget Gadget" — $9.99, in stock, brand="BudgetBrand", condition="new".
-- Product ID 13 "Premium Device" — $199.99, out of stock, brand="Acme Corp", condition="new".
+- Product ID 11 "SmartStore Test Widget" — $29.99, SKU WDGT-11, manage_stock=true, stock=3 (low-stock), brand="Acme Corp", warranty="24 months", condition="refurbished", featured_spec="IP68 waterproof", internal_sku_group="GRP-42", min_order_qty=5.
+- Product ID 12 "Budget Gadget" — $9.99, manage_stock=true, stock=50 (normal), brand="BudgetBrand", condition="new".
+- Product ID 13 "Premium Device" — $199.99, SKU PREM-13, out of stock, brand="Acme Corp", condition="new".
 - Pretty permalinks enabled (`/%postname%/`) — needed for clean REST routing in this dev environment.
+- WP admin login: `admin` / `admin_dev_only` — used for real authenticated HTTP testing (curl + persisted cookie jar via `wp-login.php`), a pattern now established for testing any cookie-authenticated admin screen.
 
 ## WordPress Dev Site Credentials (LOCAL DOCKER ONLY — not for production)
 - URL: http://localhost:8080
@@ -273,6 +291,12 @@ Result: no regressions. Proceeding to Phase 7.
 - `smartstore/includes/Cart/MiniCartShortcode.php`
 - `smartstore/templates/mini-cart.php`
 - `smartstore/assets/js/cart.js`
+- `smartstore/includes/Inventory/InventoryService.php`
+- `smartstore/includes/Admin/InventoryListTable.php`
+- `smartstore/includes/Admin/InventoryPage.php`
+- `smartstore/includes/Admin/AdminMenu.php`
+- `smartstore/templates/admin/inventory-page.php`
+- `smartstore/assets/css/admin.css`
 - `smartstore/vendor/` (generated by composer, git-ignored)
 - `docs/` (empty)
 

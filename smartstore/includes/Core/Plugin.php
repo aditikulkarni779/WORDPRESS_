@@ -108,6 +108,10 @@ class Plugin {
 
 		$this->modules['cart_assets'] = new \SmartStore\Cart\CartAssets();
 		$this->modules['mini_cart']   = new \SmartStore\Cart\MiniCartShortcode();
+
+		if ( is_admin() ) {
+			$this->modules['admin_menu'] = new \SmartStore\Admin\AdminMenu();
+		}
 	}
 
 	/**
