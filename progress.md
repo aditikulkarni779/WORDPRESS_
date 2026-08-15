@@ -203,6 +203,7 @@ Result: no regressions. Proceeding to Phase 7.
     - Confirmed `cart.js` is enqueued site-wide (checked both a single product page and the shop page) with correctly localized config.
     - Created a temporary page with `[smartstore_cart]` — confirmed the widget markup (toggle, count, subtotal, collapsible panel) renders. Deleted afterward.
     - `wp plugin list` still shows `smartstore: active`; checked recent `docker logs smartstore_wp` — no new fatals.
+  - Committed `d15edc3` "Add AJAX cart (Phase 8)".
   - PHASE 8 marked complete. Ready to begin PHASE 9 — Inventory management.
 
 ## Test Data Created (dev site, safe to reset/reseed)
