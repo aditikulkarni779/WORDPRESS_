@@ -2,7 +2,7 @@
 
 Live tracker. Updated immediately after every action. Source of truth for current project state — no drift allowed.
 
-## Status: PHASE 7 — Product comparison (VERIFIED complete)
+## Status: PHASE 8 — AJAX cart (VERIFIED complete)
 
 ## Regression Check (before Phase 7, run 2026-08-14)
 Ran a consolidated regression pass across Phases 3–6 before starting Phase 7, since Phase 6 modified shared Phase 5 code (`ProductQuery`, `ProductsController`):
@@ -29,7 +29,7 @@ Result: no regressions. Proceeding to Phase 7.
 - [x] PHASE 5 — Product filtering (verified: all filter params tested against 3 real products with varied price/stock/brand/condition; caught and fixed 2 real bugs during testing)
 - [x] PHASE 6 — Wishlist (verified: auth add/dedupe/remove/isolation + draft-product rejection + guest client-side + frontend rendering all tested live)
 - [x] PHASE 7 — Product comparison (verified: cap enforcement, idempotent re-add, cap recovery after remove, draft rejection, per-user isolation, full frontend rendering)
-- [ ] PHASE 8 — AJAX cart
+- [x] PHASE 8 — AJAX cart (verified live via real HTTP + session cookies: add/update/remove/errors all correct; fixed 2 real bugs found during testing)
 - [ ] PHASE 9 — Inventory management
 - [ ] PHASE 10 — Admin dashboard
 - [ ] PHASE 11 — Analytics
@@ -184,7 +184,26 @@ Result: no regressions. Proceeding to Phase 7.
     - **Re-ran the Phase 6 wishlist REST flow** (add via `WishlistController`) after the `wishlist.js`/`utils.js` refactor — confirmed still works correctly; the shared-factory extraction didn't change PHP-side behavior (JS wasn't under test here, but the refactor's correctness was visually confirmed via the rendered page checks above, which exercise the same `createToggleController` code path for both features).
     - Checked `docker logs smartstore_wp` — no new errors.
   - Committed `bf5e81f` "Add product comparison (Phase 7)".
-  - PHASE 7 marked complete. Ready to begin PHASE 8 — AJAX cart.
+  - PHASE 7 marked complete.
+
+- PHASE 8 — AJAX cart:
+  - Created `includes/Cart/CartService.php` — all mutation goes through `WC()->cart` (`add_to_cart()`/`set_quantity()`/`remove_cart_item()`), never direct DB writes. Validates before calling WC: quantity ≥1, product exists, purchasable, in stock, and — a real integration touch reusing Phase 4's own field — enforces `min_order_qty` from `FieldRegistry`. On WC-level failure, reads `wc_get_notices('error')` for WC's actual reason, converts to a `WP_Error`, then calls `wc_clear_notices()` (twice — success and failure paths) so nothing leaks into the next page render.
+  - Created `includes/Cart/CartTransformer.php` — cart summary shape (items with `cart_item_key`/pricing/stock, plus `item_count`/`subtotal`/`total`).
+  - Created `includes/RestApi/CartController.php` — `GET smartstore/v1/cart`, `POST /cart/add`, `POST /cart/update`, `DELETE /cart/{key}`. Public (guests have carts), but write routes manually verify the `wp_rest` nonce — documented why: WP core's automatic cookie-auth nonce check only runs for logged-in requests, which would leave guest cart mutation with zero CSRF protection otherwise. Registered in `RestApiBootstrap`.
+  - Created `includes/Cart/AssetLoader.php`, `includes/Cart/CartAssets.php` (site-wide `wp_enqueue_scripts`, unlike wishlist/compare's per-page gating — WC's add-to-cart form can appear almost anywhere), `includes/Cart/MiniCartShortcode.php` + `templates/mini-cart.php` — `[smartstore_cart]`.
+  - Created `assets/js/cart.js` — intercepts WooCommerce's own `form.cart` submit site-wide via event delegation (reuses WC's native add-to-cart markup/variation handling, no custom UI needed), posts to `/cart/add`. Drives the mini-cart widget (qty update, remove) and dispatches a `smartstore:cart-updated` DOM event so the widget and any future cart-aware UI stay in sync without polling.
+  - Updated `assets/css/filter.css` with mini-cart widget styling (collapsible panel, sticky-corner toggle with item-count badge).
+  - Wired `CartAssets`/`MiniCartShortcode` into `Plugin::load_modules()`.
+  - **Verification run (live stack, via real HTTP requests with a persisted cookie jar — not `wp eval` — since cart correctness depends on actual session/cookie behavior, not just PHP logic):**
+    - **Bug 1 (found via curl):** `GET /cart` returned `503 smartstore_cart_unavailable` on the very first real request. Root cause traced into WooCommerce core (`class-woocommerce.php`, `is_request('frontend')`): WC explicitly excludes REST API requests from its automatic cart/session bootstrap (`&& ! $this->is_rest_api_request()`), so `WC()->cart` is `null` for every REST call by default — including this plugin's own cart endpoints. Fixed by lazily calling `WC()->initialize_session()` + `WC()->initialize_cart()` in `CartService::cart()` when needed (mirrors what WooCommerce's own `wc_load_cart()` does internally).
+    - **Bug 2 (found via curl):** after the fix, `add`/`GET` worked, but `update` and `remove` both incorrectly reported a real, present cart item as "not in your cart". Root cause traced into WC core (`class-wc-cart.php`): `WC_Cart::get_cart_item()` reads `$cart_contents` directly and does **not** trigger session hydration, while `WC_Cart::get_cart()` does (`$this->session->get_cart_from_session()` if not already loaded) — since `CartTransformer` calls `get_cart()` (hence `GET /cart` worked) but `update()`/`remove()` called `get_cart_item()` first without ever having called `get_cart()` in that request, cart_contents was still empty at that point. Fixed by calling `WC()->cart->get_cart()` once in `CartService::cart()` right after resolving the cart, guaranteeing hydration before any caller touches `get_cart_item()`/`set_quantity()`/`remove_cart_item()`.
+    - Re-verified the full flow end-to-end after both fixes: add product 11 at qty below its `min_order_qty` (5) → correctly rejected `smartstore_below_min_order_qty`; add at qty 5 → succeeded, correct `line_subtotal`/`item_count`; add out-of-stock product 13 → correctly rejected `smartstore_out_of_stock`/400; add nonexistent product ID → `smartstore_invalid_product`/404; add with quantity 0 → `smartstore_invalid_quantity`/400.
+    - Nonce handling: request with **no** `X-WP-Nonce` header → correctly rejected by this plugin's own `check_nonce` (`smartstore_invalid_nonce`/403); request with an **invalid** nonce value → correctly rejected, but by **WP core itself** (`rest_cookie_invalid_nonce`) before reaching the plugin's callback at all — confirms core's cookie-nonce check runs whenever a nonce header is *present* regardless of login state, while the plugin's manual check is what catches the *missing*-nonce case core doesn't cover. Both paths correctly end in a 403.
+    - Update quantity on a real cart item (fresh session) → succeeded, correct new `line_total`. Update with a syntactically-valid but nonexistent cart item key → correctly `smartstore_invalid_cart_item`/404. Remove a real item → succeeded, cart correctly empty afterward (confirmed via a follow-up `GET`). Remove the same (already-removed) item again → correctly `404`.
+    - Confirmed `cart.js` is enqueued site-wide (checked both a single product page and the shop page) with correctly localized config.
+    - Created a temporary page with `[smartstore_cart]` — confirmed the widget markup (toggle, count, subtotal, collapsible panel) renders. Deleted afterward.
+    - `wp plugin list` still shows `smartstore: active`; checked recent `docker logs smartstore_wp` — no new fatals.
+  - PHASE 8 marked complete. Ready to begin PHASE 9 — Inventory management.
 
 ## Test Data Created (dev site, safe to reset/reseed)
 - Product ID 11 "SmartStore Test Widget" — $29.99, in stock, brand="Acme Corp", warranty="24 months", condition="refurbished", featured_spec="IP68 waterproof", internal_sku_group="GRP-42", min_order_qty=5.
@@ -245,6 +264,14 @@ Result: no regressions. Proceeding to Phase 7.
 - `smartstore/includes/Compare/ComparePageShortcode.php`
 - `smartstore/templates/compare-page.php`
 - `smartstore/assets/js/compare.js`
+- `smartstore/includes/Cart/CartService.php`
+- `smartstore/includes/Cart/CartTransformer.php`
+- `smartstore/includes/RestApi/CartController.php`
+- `smartstore/includes/Cart/AssetLoader.php`
+- `smartstore/includes/Cart/CartAssets.php`
+- `smartstore/includes/Cart/MiniCartShortcode.php`
+- `smartstore/templates/mini-cart.php`
+- `smartstore/assets/js/cart.js`
 - `smartstore/vendor/` (generated by composer, git-ignored)
 - `docs/` (empty)
 

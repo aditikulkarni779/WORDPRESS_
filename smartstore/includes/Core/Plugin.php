@@ -105,6 +105,9 @@ class Plugin {
 
 		$this->modules['compare_button'] = new \SmartStore\Compare\CompareButton();
 		$this->modules['compare_page']   = new \SmartStore\Compare\ComparePageShortcode();
+
+		$this->modules['cart_assets'] = new \SmartStore\Cart\CartAssets();
+		$this->modules['mini_cart']   = new \SmartStore\Cart\MiniCartShortcode();
 	}
 
 	/**
