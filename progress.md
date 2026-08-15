@@ -278,6 +278,7 @@ Result: no regressions. Proceeding to Phase 7.
     - Regression-checked pre-existing endpoints (`GET /products?brand=...`, `GET /cart`) — both still correct after the new routes were added.
     - Checked `docker logs smartstore_wp` — no new errors; confirmed `smartstore` still `active`.
   - `docs/API.md` intentionally **not** written this phase — documentation is Phase 16's job; writing it now would mean documenting a surface still subject to the Phase 13 security-hardening pass and Phase 17 final review, risking drift.
+  - Committed `57164cc` "Complete REST API surface (Phase 12)".
   - PHASE 12 marked complete. Ready to begin PHASE 13 — Security hardening.
 
 ## Test Data Created (dev site, safe to reset/reseed)
